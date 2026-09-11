@@ -1,2 +1,108 @@
-# INF3001-BCRS-Vision
-Computer vision system for pre-screening beverage containers for Singapore’s Beverage Container Return Scheme (BCRS), using object detection and image classification to identify likely eligible, ineligible, or uncertain containers before return.
+# INF3001 BCRS Vision
+
+INF3001 BCRS Vision is a computer-vision pre-screening system for Singapore's Beverage Container Return Scheme (BCRS). It is intended to help people handling many beverage containers identify obvious or likely return failures before travelling to, or occupying, a reverse vending machine.
+
+The system does not replace the official BCRS acceptance process. It reports one of three outcomes for each detected container:
+
+- **Likely eligible**: the visible evidence is consistent with the configured pre-screening rules.
+- **Likely ineligible**: one or more visible conditions are inconsistent with those rules.
+- **Manual check required**: the image does not contain enough reliable evidence for a decision.
+
+## Problem scope
+
+Official BCRS acceptance depends on the container material and volume, the BCRS Deposit Mark, an empty and uncrushed condition, and a barcode that can be scanned. Several of these properties cannot be confirmed reliably from an arbitrary RGB image. The project therefore focuses on visible pre-screening evidence and clearly communicates uncertainty.
+
+The primary use case is batch screening for F&B outlets, hawker stalls, offices, event operators, cleaners, and other high-volume returners. Single-container scanning remains supported but is not the main design target.
+
+## Proposed pipeline
+
+```text
+Image or video
+    |
+    v
+Container detector
+    |
+    v
+Individual container crops
+    |
+    v
+Attribute classifier
+    |
+    v
+Rule-based assessment
+    |
+    v
+Likely eligible / likely ineligible / manual check required
+```
+
+The initial detector will locate plastic beverage bottles and metal beverage cans. The classifier will estimate visible attributes such as container type, deformation, label condition, Deposit Mark visibility, barcode visibility, and visible residual liquid. A transparent rule layer will convert those observations into a pre-screening result and explanation.
+
+## Dataset strategy
+
+The assessed dataset will be built around images collected and annotated by the project team in Singapore. Public datasets may supplement detector pretraining and hard-negative experiments, but they will not replace the BCRS-specific dataset or appear in the final held-out test set.
+
+Data will be split by physical container and capture session. Frames or photographs of the same physical item must not appear across training, validation, and test sets.
+
+See [Data strategy](docs/data-strategy.md) and [Annotation guide](docs/annotation-guide.md).
+
+## Project components
+
+- Data acquisition, curation, annotation, and quality review
+- Object detection for individual containers in single-item and cluttered scenes
+- Multi-label classification of visible container attributes
+- Explainable rules with an explicit uncertain outcome
+- Local and cloud inference paths
+- A mobile-friendly interface for capture and result review
+- Model-level and end-to-end evaluation
+
+## Evaluation
+
+Detection will be evaluated with precision, recall, IoU, and mAP. Attribute classification will use per-label precision, recall, F1 score, and confusion analysis. The complete system will also be measured for false acceptance, false rejection, uncertain-result rate, latency, throughput, and performance under occlusion, glare, deformation, and increasing batch size.
+
+The final test set will remain untouched until model and threshold selection are complete.
+
+## Repository guide
+
+```text
+configs/                 Dataset and experiment configuration
+data/                    Dataset instructions; image data is not committed by default
+docs/                    Scope, architecture, data, evaluation, and delivery plans
+notebooks/               Exploration and early experiments
+src/bcrs_vision/         Reusable application and inference code
+tests/                   Automated tests
+```
+
+- [Project scope](docs/project-scope.md)
+- [Approval abstract](docs/proposal/week-3-approval-abstract.md)
+- [Editable system flow diagram](docs/diagrams/bcrs-system-flow.drawio)
+- [System architecture](docs/architecture.md)
+- [Data strategy](docs/data-strategy.md)
+- [Annotation guide](docs/annotation-guide.md)
+- [Pilot collection plan](docs/pilot-collection-plan.md)
+- [Evaluation plan](docs/evaluation-plan.md)
+- [Assessment alignment](docs/assessment-alignment.md)
+- [Roadmap](docs/roadmap.md)
+- [Open decisions](docs/open-decisions.md)
+
+## Current status
+
+The project is in the active pilot-data phase. The approval abstract and editable system diagram are drafted. The next milestone is a reviewed annotation trial followed by a reproducible detector baseline.
+
+## Team
+
+- Chia Yixuan
+- Ezra Teo Teck Yong
+- Lam Jing Hai
+- Lionel Lim Jin Rong
+- Woo Han Cong Justin
+
+## External references
+
+- [NEA BCRS consumer guidance](https://www.nea.gov.sg/our-services/waste-management/beverage-container-return-scheme/for-consumers)
+- [Ultralytics object-detection dataset format](https://docs.ultralytics.com/datasets/detect/)
+- [TACO: Trash Annotations in Context](https://github.com/pedropro/TACO)
+- [Open Images V7](https://storage.googleapis.com/openimages/web/index.html)
+
+## Licensing
+
+No project licence has been selected. Dataset-image licences, model licences, and third-party code licences must be reviewed before public release or commercial use.

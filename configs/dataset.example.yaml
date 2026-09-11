@@ -1,0 +1,10 @@
+# Example detector dataset configuration.
+# Copy this file to a local configuration and update the path.
+path: ../data/processed/detection
+train: images/train
+val: images/val
+test: images/test
+
+names:
+  0: plastic_bottle
+  1: metal_can

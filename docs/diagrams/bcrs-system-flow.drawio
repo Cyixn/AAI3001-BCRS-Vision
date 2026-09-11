@@ -1,0 +1,94 @@
+<mxfile host="app.diagrams.net" modified="2026-09-11T00:00:00.000Z" agent="INF3001 BCRS Vision" version="24.7.17" type="device">
+  <diagram id="bcrs-system-flow" name="BCRS Vision System Flow">
+    <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="BCRS Vision: Data, Model Development and Application Flow" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;fontSize=26;fontStyle=1;fontColor=#16324F;" vertex="1" parent="1">
+          <mxGeometry x="390" y="15" width="820" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="team" value="Chia Yixuan  |  Ezra Teo Teck Yong  |  Lam Jing Hai  |  Lionel Lim Jin Rong  |  Woo Han Cong Justin" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=13;fontColor=#566573;" vertex="1" parent="1">
+          <mxGeometry x="100" y="58" width="1400" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="training-area" value="MODEL DEVELOPMENT" style="swimlane;html=1;startSize=38;horizontal=1;rounded=1;arcSize=8;fillColor=#EAF2F8;swimlaneFillColor=#D6EAF8;strokeColor=#2874A6;fontColor=#154360;fontStyle=1;fontSize=15;" vertex="1" parent="1">
+          <mxGeometry x="40" y="105" width="1520" height="330" as="geometry" />
+        </mxCell>
+
+        <mxCell id="own-data" value="Team-collected BCRS images&lt;br&gt;&lt;font style=&quot;font-size: 12px;&quot;&gt;plastic bottles, metal cans, conditions and batch scenes&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2874A6;strokeWidth=2;fontSize=15;spacing=12;" vertex="1" parent="training-area">
+          <mxGeometry x="25" y="80" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="public-data" value="Licensed public data&lt;br&gt;&lt;font style=&quot;font-size: 12px;&quot;&gt;supplementary detection examples only&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FDFEFE;strokeColor=#7F8C8D;strokeWidth=2;dashed=1;fontSize=15;spacing=12;" vertex="1" parent="training-area">
+          <mxGeometry x="25" y="215" width="240" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="annotation" value="Annotation and metadata&lt;br&gt;&lt;font style=&quot;font-size: 12px;&quot;&gt;boxes, attributes, container ID and session ID&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2874A6;strokeWidth=2;fontSize=15;spacing=12;" vertex="1" parent="training-area">
+          <mxGeometry x="325" y="120" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="split" value="Leakage-safe dataset split&lt;br&gt;&lt;font style=&quot;font-size: 12px;&quot;&gt;train, validation and held-out test&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2874A6;strokeWidth=2;fontSize=15;spacing=12;" vertex="1" parent="training-area">
+          <mxGeometry x="625" y="120" width="230" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="detector-training" value="Train container detector&lt;br&gt;&lt;font style=&quot;font-size: 12px;&quot;&gt;plastic bottle and metal can&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1E8449;strokeWidth=2;fontSize=15;spacing=12;" vertex="1" parent="training-area">
+          <mxGeometry x="925" y="55" width="240" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="classifier-training" value="Train attribute classifier&lt;br&gt;&lt;font style=&quot;font-size: 12px;&quot;&gt;condition and visible eligibility evidence&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1E8449;strokeWidth=2;fontSize=15;spacing=12;" vertex="1" parent="training-area">
+          <mxGeometry x="925" y="200" width="240" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="validated-models" value="Validate and select models&lt;br&gt;&lt;font style=&quot;font-size: 12px;&quot;&gt;accuracy, robustness, calibration, latency and batch scaling&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F8F5;strokeColor=#117864;strokeWidth=2;fontStyle=1;fontSize=15;spacing=12;" vertex="1" parent="training-area">
+          <mxGeometry x="1235" y="120" width="245" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="inference-area" value="LOCAL AND CLOUD APPLICATION INFERENCE" style="swimlane;html=1;startSize=38;horizontal=1;rounded=1;arcSize=8;fillColor=#FEF9E7;swimlaneFillColor=#FCF3CF;strokeColor=#B7950B;fontColor=#7D6608;fontStyle=1;fontSize=15;" vertex="1" parent="1">
+          <mxGeometry x="40" y="520" width="1520" height="390" as="geometry" />
+        </mxCell>
+
+        <mxCell id="capture" value="Phone image or video&lt;br&gt;&lt;font style=&quot;font-size: 12px;&quot;&gt;single container or batch&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#B7950B;strokeWidth=2;fontSize=15;spacing=12;" vertex="1" parent="inference-area">
+          <mxGeometry x="20" y="135" width="180" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="quality" value="Input quality checks&lt;br&gt;&lt;font style=&quot;font-size: 12px;&quot;&gt;blur, resolution and usable frame&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#B7950B;strokeWidth=2;fontSize=15;spacing=12;" vertex="1" parent="inference-area">
+          <mxGeometry x="215" y="135" width="185" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="detect" value="Container detection&lt;br&gt;&lt;font style=&quot;font-size: 12px;&quot;&gt;boxes, classes and confidence&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1E8449;strokeWidth=2;fontSize=15;spacing=12;" vertex="1" parent="inference-area">
+          <mxGeometry x="420" y="135" width="190" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="crops" value="Container crops" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#5D6D7E;strokeWidth=2;fontSize=15;spacing=12;" vertex="1" parent="inference-area">
+          <mxGeometry x="630" y="145" width="155" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="classify" value="Attribute classification&lt;br&gt;&lt;font style=&quot;font-size: 12px;&quot;&gt;mark, barcode, label, deformation and liquid evidence&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1E8449;strokeWidth=2;fontSize=15;spacing=12;" vertex="1" parent="inference-area">
+          <mxGeometry x="805" y="125" width="225" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="rules" value="Versioned assessment rules&lt;br&gt;&lt;font style=&quot;font-size: 12px;&quot;&gt;combine evidence and uncertainty&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#AF601A;strokeWidth=2;fontSize=15;spacing=12;" vertex="1" parent="inference-area">
+          <mxGeometry x="1050" y="135" width="210" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="result" value="Mobile results&lt;br&gt;&lt;font style=&quot;font-size: 12px;&quot;&gt;likely eligible, likely ineligible or manual check&lt;br&gt;with boxes and reasons&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FDEDEC;strokeColor=#922B21;strokeWidth=2;fontStyle=1;fontSize=15;spacing=14;" vertex="1" parent="inference-area">
+          <mxGeometry x="1280" y="125" width="215" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="scope-note" value="Scope boundary: this system provides visual pre-screening and does not replace the official RVM acceptance decision." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F4F6F7;strokeColor=#7B7D7D;dashed=1;fontColor=#424949;fontSize=14;fontStyle=2;" vertex="1" parent="inference-area">
+          <mxGeometry x="365" y="285" width="790" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#2874A6;strokeWidth=2;" edge="1" parent="training-area" source="own-data" target="annotation"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#7F8C8D;strokeWidth=2;dashed=1;" edge="1" parent="training-area" source="public-data" target="annotation"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#2874A6;strokeWidth=2;" edge="1" parent="training-area" source="annotation" target="split"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#1E8449;strokeWidth=2;" edge="1" parent="training-area" source="split" target="detector-training"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#1E8449;strokeWidth=2;" edge="1" parent="training-area" source="split" target="classifier-training"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#117864;strokeWidth=2;" edge="1" parent="training-area" source="detector-training" target="validated-models"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e7" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#117864;strokeWidth=2;" edge="1" parent="training-area" source="classifier-training" target="validated-models"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <mxCell id="e8" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#B7950B;strokeWidth=2;" edge="1" parent="inference-area" source="capture" target="quality"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e9" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#B7950B;strokeWidth=2;" edge="1" parent="inference-area" source="quality" target="detect"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e10" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#5D6D7E;strokeWidth=2;" edge="1" parent="inference-area" source="detect" target="crops"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e11" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#5D6D7E;strokeWidth=2;" edge="1" parent="inference-area" source="crops" target="classify"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#AF601A;strokeWidth=2;" edge="1" parent="inference-area" source="classify" target="rules"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e13" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#922B21;strokeWidth=2;" edge="1" parent="inference-area" source="rules" target="result"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <mxCell id="model-link-detector" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#117864;strokeWidth=2;dashed=1;exitX=0.35;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="validated-models" target="detect">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="1380" y="465" /><mxPoint x="555" y="465" /></Array></mxGeometry>
+        </mxCell>
+        <mxCell id="model-link-classifier" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#117864;strokeWidth=2;dashed=1;exitX=0.7;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="validated-models" target="classify">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="1460" y="490" /><mxPoint x="958" y="490" /></Array></mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

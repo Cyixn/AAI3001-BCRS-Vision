@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Notebooks and editors
+.ipynb_checkpoints/
+.idea/
+.vscode/
+
+# Environment and local settings
+.env
+.env.*
+!.env.example
+
+# Raw and generated datasets
+data/raw/
+data/interim/
+data/processed/
+data/external/
+data/annotations/
+data/splits/
+
+# Training artefacts and model files
+runs/
+artifacts/
+checkpoints/
+weights/
+*.pt
+*.pth
+*.onnx
+*.engine
+*.tflite
+
+# Application output
+uploads/
+predictions/
+logs/
+
+# Operating-system files
+.DS_Store
+Thumbs.db
