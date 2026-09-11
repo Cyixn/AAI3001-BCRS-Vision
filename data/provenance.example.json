@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "sources": [
+    {
+      "provenance_id": "team-pilot-v1",
+      "name": "BCRS Vision team pilot",
+      "source_type": "team",
+      "licence": "team-owned captures; release terms not yet selected",
+      "retrieved_or_collected": "YYYY-MM-DD",
+      "url": null,
+      "allowed_uses": ["academic training", "academic evaluation"],
+      "notes": "Remove location metadata and exclude bystanders before sharing."
+    },
+    {
+      "provenance_id": "replace-with-external-source-id",
+      "name": "Replace with the exact public dataset name and version",
+      "source_type": "external",
+      "licence": "Record the exact licence and version",
+      "retrieved_or_collected": "YYYY-MM-DD",
+      "url": "https://example.invalid/replace-me",
+      "allowed_uses": ["verify against the source licence"],
+      "notes": "Do not add downloaded images until the terms and class mapping are reviewed."
+    }
+  ]
+}
+

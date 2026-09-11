@@ -84,6 +84,21 @@ tests/                   Automated tests
 - [Roadmap](docs/roadmap.md)
 - [Open decisions](docs/open-decisions.md)
 
+## Data-tool quick start
+
+The repository includes dependency-free tools for validating annotations, generating leakage-safe splits, reporting dataset balance, and exporting detector labels in YOLO format.
+
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -e .
+python -m unittest discover -s tests -v
+bcrs-data validate data/examples/pilot-manifest.example.jsonl
+bcrs-data stats data/examples/pilot-manifest.example.jsonl
+```
+
+Use `python` instead of `py` where that is the configured Python launcher. See [Dataset workflow](docs/dataset-workflow.md) and [Contributing](CONTRIBUTING.md).
+
 ## Current status
 
 The project is in the active pilot-data phase. The approval abstract and editable system diagram are drafted. The next milestone is a reviewed annotation trial followed by a reproducible detector baseline.

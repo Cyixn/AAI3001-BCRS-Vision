@@ -1,0 +1,4 @@
+container_id,collector_id,material,brand_or_product,nominal_volume_ml,bcrs_marked,planned_condition,rvm_outcome,rvm_reason,notes
+C01-001,C01,plastic_bottle,example only,500,yes,intact,not_tested,,Replace or remove this example row
+C01-002,C01,metal_can,example only,330,no,light_deformation,not_tested,,Replace or remove this example row
+

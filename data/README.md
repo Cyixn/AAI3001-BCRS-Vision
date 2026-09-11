@@ -23,3 +23,7 @@ Each released dataset version should include:
 - provenance records
 - known limitations
 - annotation quality-review summary
+
+The canonical annotation exchange format is JSON Lines. See
+`data/examples/pilot-manifest.example.jsonl` for a complete record and
+`docs/dataset-workflow.md` for the validation, splitting, reporting, and export workflow.
