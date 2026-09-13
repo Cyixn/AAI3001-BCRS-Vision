@@ -1,4 +1,4 @@
-# INF3001 BCRS Vision
+# AAI3001 BCRS Vision
 
 INF3001 BCRS Vision is a computer-vision pre-screening system for Singapore's Beverage Container Return Scheme (BCRS). It is intended to help people handling many beverage containers identify obvious or likely return failures before travelling to, or occupying, a reverse vending machine.
 
