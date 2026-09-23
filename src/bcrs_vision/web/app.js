@@ -127,7 +127,7 @@ async function start() {
     $("manual-count").textContent = objects.filter((object) => object.assessment.status === "manual_check").length;
     $("queue-status").textContent = `${records.length} first-pass images`;
     const list = $("sample-list");
-    for (const record of records) {
+    records.forEach((record, index) => {
       const button = document.createElement("button");
       button.className = "sample";
       button.type = "button";
@@ -142,10 +142,10 @@ async function start() {
       pill.className = "pill";
       pill.textContent = record.objects.length ? labels[record.objects[0].assessment.status] : "No object";
       button.append(text, pill);
-      button.addEventListener("click", () => renderSelection(record, button));
+      button.addEventListener("click", () => renderSelection(records[index], button));
       list.append(button);
       sampleButtons.push(button);
-    }
+    });
     if (records.length) renderSelection(records[0], list.firstElementChild);
   } catch (error) {
     $("queue-status").textContent = "Could not load samples";
