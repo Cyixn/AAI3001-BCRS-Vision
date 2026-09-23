@@ -95,13 +95,20 @@ python -m pip install -e .
 python -m unittest discover -s tests -v
 bcrs-data validate data/examples/pilot-manifest.example.jsonl
 bcrs-data stats data/examples/pilot-manifest.example.jsonl
+bcrs-data inventory data/raw --output data/interim/pilot-intake.csv
 ```
 
-Use `python` instead of `py` where that is the configured Python launcher. See [Dataset workflow](docs/dataset-workflow.md) and [Contributing](CONTRIBUTING.md).
+To preview the annotation-to-assessment pipeline using local pilot files:
+
+```powershell
+bcrs-demo data/annotations/c01-originals-first-pass-unreviewed.jsonl --images-root data
+```
+
+Use `python` instead of `py` where that is the configured Python launcher. See [Dataset workflow](docs/dataset-workflow.md), [Local pilot preview](docs/local-pilot-demo.md), and [Contributing](CONTRIBUTING.md). The demo requires local private image copies; it does not ship trained models.
 
 ## Current status
 
-The project is in the active pilot-data phase. The approval abstract and editable system diagram are drafted. The next milestone is a reviewed annotation trial followed by a reproducible detector baseline.
+The project is in the active pilot-data phase. The approval abstract and editable system diagram are drafted. An initial team-Drive intake found 241 image files across five collectors. C01's 42 full-resolution phone originals have since been matched to 42 smaller copies of the same photographs, and seven first-pass boxes have been transferred to the originals; these are not yet reviewed training labels. The next milestone is a reviewed annotation trial followed by a reproducible detector baseline. See [Pilot-data kickoff](docs/pilot-kickoff-2026-09-20.md).
 
 ## Team
 

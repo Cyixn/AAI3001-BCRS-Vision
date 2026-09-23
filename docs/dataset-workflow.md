@@ -8,6 +8,8 @@ Give every physical item a stable ID before photography. Use the collector code 
 
 A session is one continuous setup with a particular device, place, background, and lighting condition. Use an ID such as `C03-S02`. Start a new session when the setup changes materially.
 
+An upload batch or Drive folder is not automatically a capture session. Drive uploads may stay in a flat collector folder; record the physical-container and session mapping separately, then use those IDs in the local dataset and annotation manifest. The local intake indexer currently derives IDs from the directory layout below.
+
 ## 3. Preserve original images
 
 Copy captures into `data/raw/<collector>/<session>/`. Do not rename or edit the phone originals until a backed-up copy exists. Remove GPS metadata from any version shared outside the team.

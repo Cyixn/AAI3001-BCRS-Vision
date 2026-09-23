@@ -39,8 +39,10 @@ The first number identifies the collector. The second identifies the physical co
 Assign every collection session an ID:
 
 ```text
-S01-20260912-A
+C01-S01
 ```
+
+Record the capture date separately. A session describes one continuous camera/place/background/lighting setup, not the Drive folder or upload batch.
 
 ## Required captures
 

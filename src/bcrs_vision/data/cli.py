@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
+import sys
 from pathlib import Path
 from typing import Sequence
 
+from .intake import FIELDNAMES, inventory_images
 from .manifest import ManifestError, read_manifest, write_manifest
 from .splitting import assign_splits
 from .statistics import dataset_statistics, statistics_markdown
@@ -15,6 +18,10 @@ from .yolo import export_yolo_dataset
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bcrs-data", description="BCRS Vision dataset tools")
     commands = parser.add_subparsers(dest="command", required=True)
+
+    inventory = commands.add_parser("inventory", help="index unlabelled photos for annotation")
+    inventory.add_argument("raw_root", type=Path)
+    inventory.add_argument("--output", type=Path)
 
     validate = commands.add_parser("validate", help="validate a JSONL manifest")
     validate.add_argument("manifest", type=Path)
@@ -45,6 +52,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        if args.command == "inventory":
+            rows = inventory_images(args.raw_root)
+            if args.output:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                with args.output.open("w", encoding="utf-8", newline="") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=FIELDNAMES)
+                    writer.writeheader()
+                    writer.writerows(rows)
+                print(f"Indexed {len(rows)} image(s) in {args.output}.")
+            else:
+                writer = csv.DictWriter(sys.stdout, fieldnames=FIELDNAMES)
+                writer.writeheader()
+                writer.writerows(rows)
+            review = sum(row["intake_status"] != "ready_for_annotation" for row in rows)
+            print(f"{review} image(s) need intake review.", file=sys.stderr)
+            return 0
         records = read_manifest(args.manifest)
         if args.command == "validate":
             issues = validate_manifest(
@@ -65,6 +88,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 for issue in issues:
                     print(issue.format())
                 return 1
+            _require_reviewed(records)
             split_records = assign_splits(
                 records,
                 train_ratio=args.train,
@@ -100,12 +124,28 @@ def main(argv: Sequence[str] | None = None) -> int:
                 for issue in issues:
                     print(issue.format())
                 return 1
+            _require_reviewed(records)
             export_yolo_dataset(records, args.images_root, args.output_dir)
             print(f"Exported YOLO dataset to {args.output_dir}.")
             return 0
     except (ManifestError, OSError, ValueError, json.JSONDecodeError) as exc:
         parser.exit(2, f"error: {exc}\n")
     return 2
+
+
+def _require_reviewed(records: list[dict]) -> None:
+    pending = [
+        str(record.get("image_id", f"line {index}"))
+        for index, record in enumerate(records, start=1)
+        if record.get("review_status") != "reviewed"
+    ]
+    if pending:
+        examples = ", ".join(pending[:5])
+        remainder = f" and {len(pending) - 5} more" if len(pending) > 5 else ""
+        raise ValueError(
+            f"{len(pending)} image(s) are not marked reviewed ({examples}{remainder}); "
+            "complete independent annotation review before split/export"
+        )
 
 
 if __name__ == "__main__":

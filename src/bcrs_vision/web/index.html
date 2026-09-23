@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCRS Vision · Pilot preview</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">↗</span><span>BCRS <strong>Vision</strong></span></div>
+    <span class="mode">PILOT / LOCAL</span>
+  </header>
+  <main class="shell">
+    <section class="intro">
+      <p class="eyebrow">ANNOTATION → RULES → RESULT</p>
+      <h1>See the pipeline, without pretending it is trained.</h1>
+      <p>This preview uses first-pass human boxes and labels. The assessment rules run on those labels; the software does not detect or classify a new photo yet.</p>
+    </section>
+    <section class="metrics" aria-label="Pilot summary">
+      <div><strong id="image-count">—</strong><span>Images</span></div>
+      <div><strong id="object-count">—</strong><span>Containers</span></div>
+      <div><strong id="manual-count">—</strong><span>Manual checks</span></div>
+    </section>
+    <div class="workspace">
+      <aside class="queue">
+        <div class="section-heading"><h2>Sample queue</h2><span id="queue-status">Loading…</span></div>
+        <div id="sample-list" class="sample-list" role="list"></div>
+      </aside>
+      <section class="detail" aria-live="polite">
+        <div class="detail-head">
+          <div><p class="eyebrow">SELECTED IMAGE</p><h2 id="selected-title">Choose a sample</h2></div>
+          <span id="review-badge" class="review-badge">Unreviewed</span>
+        </div>
+        <div id="image-stage" class="image-stage"><p>Loading image…</p></div>
+        <div id="assessment-list" class="assessment-list"></div>
+        <p class="caution">Visual pre-screening only. A reverse vending machine makes the official decision. An absent mark or barcode in one view does not prove it is absent from the container.</p>
+      </section>
+    </div>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>
