@@ -87,8 +87,20 @@ function accumulateEvidence(result) {
     : `Ignored · ${(quality.reasons || []).join(", ").replaceAll("_", " ")}`;
 
   if (!detection) {
+    if (quality.usable && evidence.lastBox) {
+      const previousBox = [
+        evidence.lastBox[0] * result.width, evidence.lastBox[1] * result.height,
+        evidence.lastBox[2] * result.width, evidence.lastBox[3] * result.height
+      ];
+      for (const barcode of result.barcodes || []) {
+        if (barcode.value && barcodeBelongsTo(barcode, previousBox)) {
+          evidence.barcodes.add(`${barcode.type}: ${barcode.value}`);
+        }
+      }
+    }
     evidence.missed += 1;
     if (evidence.missed >= 6) resetInspection("The tracked container left view. Inspection reset.");
+    else updateChecklist();
     return null;
   }
   evidence.missed = 0;
@@ -120,15 +132,14 @@ function setCriterion(name, state, detail) {
 }
 
 function updateChecklist() {
-  const coverage = Math.min(100, evidence.hashes.length * 20);
-  $("coverage").textContent = `${coverage}%`;
+  $("coverage").textContent = `${evidence.hashes.length} views`;
   const containerReady = evidence.frames >= 3;
   setCriterion("container", containerReady ? "pass" : evidence.frames ? "progress" : "",
     evidence.className
       ? `${labels[evidence.className] || evidence.className} · ${evidence.frames}/3 stable frames · ${Math.round(evidence.bestConfidence * 100)}% best confidence`
       : "Waiting for a stable bottle or can");
-  setCriterion("views", coverage >= 80 ? "pass" : coverage ? "progress" : "",
-    `${evidence.hashes.length} distinct appearance${evidence.hashes.length === 1 ? "" : "s"} · estimated ${coverage}% coverage`);
+  setCriterion("views", evidence.hashes.length ? "progress" : "",
+    `${evidence.hashes.length} varying frame${evidence.hashes.length === 1 ? "" : "s"} captured · rotation and full coverage unverified`);
   const codes = [...evidence.barcodes];
   setCriterion("barcode", codes.length ? "pass" : evidence.frames ? "progress" : "",
     codes.length ? codes.join(" · ") : "Searching with the barcode reader");
@@ -236,7 +247,10 @@ async function detectBlob(blob, title) {
 
 async function startCamera() {
   try {
-    cameraStream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: "environment"}}, audio: false});
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: {facingMode: {ideal: "environment"}, width: {ideal: 1920}, height: {ideal: 1080}},
+      audio: false
+    });
     $("camera").srcObject = cameraStream;
     $("camera-panel").hidden = false;
     $("scan-button").hidden = false;
@@ -270,16 +284,16 @@ function stopCamera() {
   $("camera-button").hidden = false;
 }
 
-function frameBlob() {
+function frameBlob(fullResolution = false) {
   return new Promise((resolve) => {
     const video = $("camera");
     if (!video.videoWidth) { resolve(null); return; }
     const canvas = $("capture-canvas");
-    const scale = Math.min(1, 960 / video.videoWidth);
+    const scale = fullResolution ? 1 : Math.min(1, 960 / video.videoWidth);
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
     canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob(resolve, "image/jpeg", 0.84);
+    canvas.toBlob(resolve, "image/jpeg", fullResolution ? 0.95 : 0.84);
   });
 }
 
@@ -316,7 +330,7 @@ function toggleLiveScan() {
 
 async function captureOnce() {
   stopLiveScan();
-  const blob = await frameBlob();
+  const blob = await frameBlob(true);
   if (blob) detectBlob(blob, "Camera capture");
 }
 

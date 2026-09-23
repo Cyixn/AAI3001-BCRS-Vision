@@ -24,7 +24,7 @@
       <input id="file-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
       <button id="camera-button" class="button secondary" type="button">Use camera</button>
       <button id="scan-button" class="button primary" type="button" hidden>Start live scan</button>
-      <button id="capture-button" class="button secondary" type="button" hidden>Capture once</button>
+      <button id="capture-button" class="button secondary" type="button" hidden>Capture high-resolution still</button>
       <button id="stop-camera-button" class="button quiet" type="button" hidden>Stop camera</button>
       <button id="reset-button" class="button quiet" type="button">Reset inspection</button>
     </section>
@@ -49,11 +49,11 @@
         </div>
       </div>
       <aside class="results-panel">
-        <div class="panel-head"><div><p class="eyebrow">INSPECTION</p><h2>Evidence checklist</h2></div><strong id="coverage">0%</strong></div>
+        <div class="panel-head"><div><p class="eyebrow">INSPECTION</p><h2>Evidence checklist</h2></div><strong id="coverage">0 views</strong></div>
         <p id="message" class="message">Detections will appear here.</p>
         <div id="checklist" class="checklist">
           <article class="criterion" data-criterion="container"><span class="criterion-icon">○</span><div><strong>Container tracked</strong><small>Waiting for a stable bottle or can</small></div></article>
-          <article class="criterion" data-criterion="views"><span class="criterion-icon">○</span><div><strong>Multiple useful views</strong><small>Rotate the same container slowly</small></div></article>
+          <article class="criterion" data-criterion="views"><span class="criterion-icon">○</span><div><strong>Varying views captured</strong><small>Rotate the same container slowly</small></div></article>
           <article class="criterion" data-criterion="barcode"><span class="criterion-icon">○</span><div><strong>Barcode readable</strong><small>Searching with the barcode reader</small></div></article>
           <article class="criterion blocked" data-criterion="volume"><span class="criterion-icon">◇</span><div><strong>Volume from 150 ml to 3 L</strong><small>Volume reading or product lookup not connected yet</small></div></article>
           <article class="criterion blocked" data-criterion="deposit"><span class="criterion-icon">◇</span><div><strong>BCRS Deposit Mark</strong><small>Attribute model awaiting marked samples</small></div></article>
@@ -66,7 +66,7 @@
         <div id="detections" class="detections"></div>
       </aside>
     </section>
-    <p class="caution">Container tracking, material class, view coverage and barcode decoding are active. Volume, Deposit Mark, empty-state and damage items stay explicitly unavailable until their evidence pipelines have suitable data.</p>
+    <p class="caution">Container tracking, material class, varying-frame count and barcode decoding are active. For a difficult barcode, pause the scan, move closer, and capture a high-resolution still or upload an original photo. Volume, Deposit Mark, empty-state and damage items await suitable data.</p>
   </main>
   <script src="/detector.js" defer></script>
 </body>

@@ -52,6 +52,7 @@ class DetectorAppTests(unittest.TestCase):
             self.assertIn(b"Start live scan", page)
             self.assertIn(b"Evidence checklist", page)
             self.assertIn(b"Volume from 150 ml to 3 L", page)
+            self.assertIn(b"Capture high-resolution still", page)
 
     def test_raw_image_upload_returns_detections(self):
         request = Request(

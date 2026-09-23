@@ -32,13 +32,17 @@ The active pipeline shows:
 - continuously updated plastic-bottle or metal-can boxes and confidence
 - a lightweight same-container continuity heuristic based on class and box overlap
 - frame-quality screening for blur and extreme brightness
-- estimated view coverage based on distinct visual appearances
+- a count of visually varying frames as a prompt to rotate the container
 - decoded conventional 1-D barcodes when OpenCV can read them
 - local inference time and a resettable inspection session
 
-View coverage is an inspection-progress heuristic, not a physical surface-area
-measurement. The current continuity logic is designed for one container in view
-at a time and is not a trained object re-identification model.
+The varying-frame count cannot establish how much of the container has been
+seen. The current continuity logic is designed for one container in view at a
+time and is not a trained object re-identification model. Live frames are
+resized to 960 pixels wide for responsiveness. **Capture high-resolution still**
+uses the camera's full available resolution for barcode reading; uploading an
+original phone photo may work better still. A visually clear barcode may fail
+to decode because of focus, glare, size, angle, or limitations of the reader.
 
 The application does not yet infer labelled volume, Deposit Mark visibility,
 empty state, or damage. Those checklist items remain visibly unavailable rather
