@@ -8,12 +8,18 @@ const labels = {
 };
 const pretty = (value) => String(value).replaceAll("_", " ");
 let records = [];
+let selectedIndex = -1;
+let sampleButtons = [];
+let editable = false;
 
 function renderSelection(record, button) {
+  selectedIndex = records.findIndex((item) => item.image_id === record.image_id);
   document.querySelectorAll(".sample").forEach((node) => node.classList.remove("active"));
   button.classList.add("active");
   $("selected-title").textContent = record.image_id;
   $("review-badge").textContent = pretty(record.review_status);
+  $("review-notes").value = record.review?.notes || "";
+  $("review-message").textContent = "";
   const stage = $("image-stage");
   stage.replaceChildren();
   const frame = document.createElement("div");
@@ -74,12 +80,47 @@ function renderSelection(record, button) {
   }
 }
 
+async function submitReview(decision) {
+  if (selectedIndex < 0) return;
+  const buttons = [$("approve-button"), $("flag-button")];
+  buttons.forEach((button) => button.disabled = true);
+  $("review-message").textContent = "Saving…";
+  try {
+    const response = await fetch("/api/review", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        image_id: records[selectedIndex].image_id,
+        decision,
+        notes: $("review-notes").value
+      })
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    records[selectedIndex] = await response.json();
+    const currentButton = sampleButtons[selectedIndex];
+    currentButton.querySelector(".pill").textContent = decision === "approve" ? "Approved" : "Flagged";
+    renderSelection(records[selectedIndex], currentButton);
+    if (decision === "approve" && selectedIndex + 1 < records.length) {
+      renderSelection(records[selectedIndex + 1], sampleButtons[selectedIndex + 1]);
+      sampleButtons[selectedIndex + 1].scrollIntoView({block: "nearest"});
+    } else {
+      $("review-message").textContent = decision === "approve" ? "Approved." : "Flag saved for correction.";
+    }
+  } catch (error) {
+    $("review-message").textContent = `Could not save: ${error.message}`;
+  } finally {
+    buttons.forEach((button) => button.disabled = false);
+  }
+}
+
 async function start() {
   try {
     const response = await fetch("/api/records");
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     records = data.records;
+    editable = Boolean(data.editable);
+    $("review-panel").hidden = !editable;
     const objects = records.flatMap((record) => record.objects);
     $("image-count").textContent = records.length;
     $("object-count").textContent = objects.length;
@@ -103,6 +144,7 @@ async function start() {
       button.append(text, pill);
       button.addEventListener("click", () => renderSelection(record, button));
       list.append(button);
+      sampleButtons.push(button);
     }
     if (records.length) renderSelection(records[0], list.firstElementChild);
   } catch (error) {
@@ -110,4 +152,6 @@ async function start() {
     $("image-stage").textContent = `Preview error: ${error.message}`;
   }
 }
+$("approve-button").addEventListener("click", () => submitReview("approve"));
+$("flag-button").addEventListener("click", () => submitReview("flag"));
 start();

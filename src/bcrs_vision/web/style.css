@@ -35,6 +35,14 @@ h1{font-size:clamp(30px,4vw,48px);letter-spacing:-.045em;line-height:1.06;margin
 .image-frame img{display:block;max-width:100%;max-height:68vh;width:auto;height:auto}
 .box{position:absolute;border:3px solid #baff6e;box-shadow:0 0 0 1px #17361d,inset 0 0 0 1px #17361d;pointer-events:none}
 .box span{position:absolute;top:-1px;left:-1px;background:#baff6e;color:#14361d;font-size:11px;font-weight:800;padding:3px 6px}
+.review-panel{margin-top:16px;border:1px solid #dbe6df;border-radius:14px;background:#f8fbf8;padding:16px}
+.review-panel h3{margin:0 0 4px;font-size:16px}.review-panel p{margin:0;color:#607376;font-size:13px;line-height:1.45}
+.review-panel label{display:block;font-size:12px;font-weight:700;margin:14px 0 6px}
+.review-panel textarea{width:100%;resize:vertical;border:1px solid #cfdcd3;border-radius:10px;padding:10px;font:inherit;color:#19353a;background:#fff}
+.review-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:11px}
+.button{border:0;border-radius:10px;padding:10px 14px;font-weight:750;cursor:pointer}.button:disabled{opacity:.55;cursor:wait}
+.button.approve{background:#1f7a50;color:#fff}.button.flag{background:#fff0de;color:#9a5214;border:1px solid #edcfad}
+.review-message{min-height:18px!important;margin-top:8px!important;font-weight:650}
 .assessment-list{display:grid;gap:12px;margin-top:18px}
 .assessment{border:1px solid #e3e9e6;border-radius:13px;padding:16px}
 .assessment-top{display:flex;gap:12px;justify-content:space-between;align-items:flex-start}

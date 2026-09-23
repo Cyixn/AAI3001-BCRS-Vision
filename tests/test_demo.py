@@ -6,10 +6,18 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
-from bcrs_vision.demo import make_handler, preview_records, resolved_image_path
+from bcrs_vision.demo import apply_review, make_handler, preview_records, resolved_image_path
 
 
 class DemoTests(unittest.TestCase):
+    def test_review_decision_marks_record_or_flags_correction(self):
+        records = [{"image_id": "IMG-1", "review_status": "first_pass_unreviewed"}]
+        apply_review(records, "IMG-1", "approve", "looks right")
+        self.assertEqual(records[0]["review_status"], "reviewed")
+        self.assertEqual(records[0]["review"]["notes"], "looks right")
+        apply_review(records, "IMG-1", "flag", "box misses cap")
+        self.assertEqual(records[0]["review_status"], "needs_correction")
+
     def test_image_path_rejects_traversal(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

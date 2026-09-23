@@ -33,6 +33,19 @@
           <span id="review-badge" class="review-badge">Unreviewed</span>
         </div>
         <div id="image-stage" class="image-stage"><p>Loading image…</p></div>
+        <section id="review-panel" class="review-panel" hidden>
+          <div>
+            <h3>Your check</h3>
+            <p>Does the green box cover the container and do the displayed labels look reasonable?</p>
+          </div>
+          <label for="review-notes">Optional correction note</label>
+          <textarea id="review-notes" rows="3" placeholder="Example: Same bottle as C02-006, or box cuts off the cap"></textarea>
+          <div class="review-actions">
+            <button id="flag-button" class="button flag" type="button">Flag for correction</button>
+            <button id="approve-button" class="button approve" type="button">Approve &amp; next</button>
+          </div>
+          <p id="review-message" class="review-message" aria-live="polite"></p>
+        </section>
         <div id="assessment-list" class="assessment-list"></div>
         <p class="caution">Visual pre-screening only. A reverse vending machine makes the official decision. An absent mark or barcode in one view does not prove it is absent from the container.</p>
       </section>
