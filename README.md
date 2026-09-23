@@ -85,6 +85,7 @@ tests/                   Automated tests
 - [Open decisions](docs/open-decisions.md)
 - [Baseline detector training](docs/baseline-training.md)
 - [First detector experiment](docs/experiments/pilot50-yolo26n-baseline.md)
+- [Local detector application](docs/detector-app.md)
 
 ## Data-tool quick start
 

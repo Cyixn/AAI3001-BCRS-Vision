@@ -16,9 +16,10 @@ train = ["ultralytics==8.4.160"]
 bcrs-data = "bcrs_vision.data.cli:main"
 bcrs-demo = "bcrs_vision.demo:main"
 bcrs-train = "bcrs_vision.training:main"
+bcrs-detect-app = "bcrs_vision.detector_app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-bcrs_vision = ["web/*"]
+bcrs_vision = ["web/*", "detector_web/*"]

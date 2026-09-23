@@ -1,4 +1,8 @@
-# Local pilot preview
+# Annotation review preview
+
+> This page documents the human-annotation review interface. For trained model
+> predictions on uploaded photos or camera snapshots, use the
+> [local detector application](detector-app.md).
 
 The local preview demonstrates the path from **human annotation** to **rule-based result** using seven C01 images. It is not yet an AI detector or attribute classifier. Every box and attribute in this preview is a first-pass draft and must be independently reviewed.
 

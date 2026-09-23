@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCRS Vision · Detector</title>
+  <link rel="stylesheet" href="/detector.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">↗</span><span>BCRS <strong>Vision</strong></span></div>
+    <span class="mode">TRAINED DETECTOR / LOCAL</span>
+  </header>
+  <main class="shell">
+    <section class="intro">
+      <p class="eyebrow">PHOTO → DETECTOR → CONTAINER BOXES</p>
+      <h1>Show the model a new bottle or can.</h1>
+      <p>Upload a photograph or capture one using this device’s camera. Processing stays on the computer running this local server.</p>
+      <div class="model-line"><span id="ready-dot" class="dot"></span><span id="model-status">Connecting to detector…</span></div>
+    </section>
+
+    <section class="controls" aria-label="Image source">
+      <label class="button primary" for="file-input">Choose an image</label>
+      <input id="file-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+      <button id="camera-button" class="button secondary" type="button">Use camera</button>
+      <button id="capture-button" class="button primary" type="button" hidden>Capture &amp; detect</button>
+      <button id="stop-camera-button" class="button quiet" type="button" hidden>Stop camera</button>
+    </section>
+
+    <section id="camera-panel" class="camera-panel" hidden>
+      <video id="camera" autoplay playsinline muted></video>
+      <canvas id="capture-canvas" hidden></canvas>
+    </section>
+
+    <section class="workspace">
+      <div class="visual-panel">
+        <div class="panel-head">
+          <div><p class="eyebrow">DETECTION VIEW</p><h2 id="image-title">No image selected</h2></div>
+          <span id="timing" class="timing">—</span>
+        </div>
+        <div id="image-stage" class="image-stage">
+          <p>Choose an image or start the camera.</p>
+        </div>
+      </div>
+      <aside class="results-panel">
+        <div class="panel-head"><div><p class="eyebrow">RESULTS</p><h2>Containers</h2></div><strong id="count">0</strong></div>
+        <p id="message" class="message">Detections will appear here.</p>
+        <div id="detections" class="detections"></div>
+      </aside>
+    </section>
+    <p class="caution">This version detects plastic bottles and metal cans only. Eligibility attributes and the assessment result will be connected in the next pipeline stage.</p>
+  </main>
+  <script src="/detector.js" defer></script>
+</body>
+</html>
