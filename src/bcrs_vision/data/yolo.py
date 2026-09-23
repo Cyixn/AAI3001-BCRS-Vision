@@ -40,8 +40,9 @@ def export_yolo_dataset(
         label_path = output_dir / "labels" / split / f"{safe_id}.txt"
         label_path.write_text(_labels_for_record(record), encoding="utf-8", newline="\n")
 
+    dataset_root = output_dir.resolve().as_posix()
     yaml = (
-        "path: .\n"
+        f"path: {dataset_root}\n"
         "train: images/train\n"
         "val: images/val\n"
         "test: images/test\n"
@@ -73,4 +74,3 @@ def _safe_filename(value: str) -> str:
     if not safe:
         raise ValueError("image_id cannot be converted to a filename")
     return safe
-

@@ -83,6 +83,8 @@ tests/                   Automated tests
 - [Assessment alignment](docs/assessment-alignment.md)
 - [Roadmap](docs/roadmap.md)
 - [Open decisions](docs/open-decisions.md)
+- [Baseline detector training](docs/baseline-training.md)
+- [First detector experiment](docs/experiments/pilot50-yolo26n-baseline.md)
 
 ## Data-tool quick start
 
@@ -108,7 +110,11 @@ Use `python` instead of `py` where that is the configured Python launcher. See [
 
 ## Current status
 
-The project is in the active pilot-data phase. The approval abstract and editable system diagram are drafted. An initial team-Drive intake found 241 image files across five collectors. C01's 42 full-resolution phone originals have since been matched to 42 smaller copies of the same photographs, and seven first-pass boxes have been transferred to the originals; these are not yet reviewed training labels. The next milestone is a reviewed annotation trial followed by a reproducible detector baseline. See [Pilot-data kickoff](docs/pilot-kickoff-2026-09-20.md).
+The first 50-image annotation trial has been reviewed and reconciled. A frozen,
+group-safe pilot split contains 30 training, 10 validation, and 10 test images,
+and the reproducible detector-baseline command is now available. Additional
+team samples will be incorporated into a new dataset version without changing
+this first comparison point. See [Baseline detector training](docs/baseline-training.md).
 
 ## Team
 

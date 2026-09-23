@@ -29,9 +29,9 @@ class YoloExportTests(unittest.TestCase):
             label = (output / "labels" / "train" / "IMG-1.txt").read_text()
             self.assertEqual(label, "0 0.50000000 0.50000000 0.80000000 0.80000000\n")
             self.assertTrue((output / "images" / "train" / "IMG-1.jpg").is_file())
-            self.assertTrue((output / "dataset.yaml").is_file())
+            config = (output / "dataset.yaml").read_text()
+            self.assertIn(f"path: {output.resolve().as_posix()}\n", config)
 
 
 if __name__ == "__main__":
     unittest.main()
-
