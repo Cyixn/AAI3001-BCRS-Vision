@@ -2,6 +2,15 @@ const $ = (id) => document.getElementById(id);
 const labels = {plastic_bottle: "Plastic bottle", metal_can: "Metal can"};
 let cameraStream = null;
 let currentObjectUrl = null;
+let liveScanning = false;
+let liveTimer = null;
+let requestInFlight = false;
+
+const freshEvidence = () => ({
+  className: null, frames: 0, missed: 0, bestConfidence: 0,
+  hashes: [], barcodes: new Set(), lastBox: null
+});
+let evidence = freshEvidence();
 
 function setBusy(busy, message = "") {
   $("file-input").disabled = busy;
@@ -13,6 +22,125 @@ function setBusy(busy, message = "") {
 function clearObjectUrl() {
   if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
   currentObjectUrl = null;
+}
+
+function resetInspection(message = "Inspection reset. Show one container to begin.") {
+  evidence = freshEvidence();
+  $("live-overlay").replaceChildren();
+  updateChecklist();
+  $("message").textContent = message;
+  $("detections").replaceChildren();
+  $("count").textContent = "0";
+  $("frame-quality").textContent = "—";
+}
+
+function hammingHex(left, right) {
+  if (!left || !right || left.length !== right.length) return 64;
+  let distance = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    let value = parseInt(left[index], 16) ^ parseInt(right[index], 16);
+    while (value) { distance += value & 1; value >>= 1; }
+  }
+  return distance;
+}
+
+function intersectionOverUnion(left, right) {
+  if (!left || !right) return 0;
+  const x1 = Math.max(left[0], right[0]);
+  const y1 = Math.max(left[1], right[1]);
+  const x2 = Math.min(left[2], right[2]);
+  const y2 = Math.min(left[3], right[3]);
+  const intersection = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  const leftArea = Math.max(0, left[2] - left[0]) * Math.max(0, left[3] - left[1]);
+  const rightArea = Math.max(0, right[2] - right[0]) * Math.max(0, right[3] - right[1]);
+  return intersection / Math.max(1, leftArea + rightArea - intersection);
+}
+
+const normaliseBox = (box, width, height) =>
+  [box[0] / width, box[1] / height, box[2] / width, box[3] / height];
+
+function chooseTrackedDetection(result) {
+  if (!result.detections.length) return null;
+  if (!evidence.className) return result.detections[0];
+  const sameClass = result.detections.filter((item) => item.class_name === evidence.className);
+  if (!sameClass.length) return null;
+  return sameClass.sort((a, b) => {
+    const aBox = normaliseBox(a.bbox_xyxy, result.width, result.height);
+    const bBox = normaliseBox(b.bbox_xyxy, result.width, result.height);
+    return intersectionOverUnion(bBox, evidence.lastBox) - intersectionOverUnion(aBox, evidence.lastBox);
+  })[0];
+}
+
+function barcodeBelongsTo(barcode, box) {
+  if (!barcode.bbox_xyxy) return true;
+  const [x1, y1, x2, y2] = barcode.bbox_xyxy;
+  const centerX = (x1 + x2) / 2;
+  const centerY = (y1 + y2) / 2;
+  return centerX >= box[0] && centerX <= box[2] && centerY >= box[1] && centerY <= box[3];
+}
+
+function accumulateEvidence(result) {
+  const detection = chooseTrackedDetection(result);
+  const quality = result.frame_quality || {usable: true, reasons: []};
+  $("frame-quality").textContent = quality.usable
+    ? `Usable · sharpness ${Math.round(quality.blur_score || 0)}`
+    : `Ignored · ${(quality.reasons || []).join(", ").replaceAll("_", " ")}`;
+
+  if (!detection) {
+    evidence.missed += 1;
+    if (evidence.missed >= 6) resetInspection("The tracked container left view. Inspection reset.");
+    return null;
+  }
+  evidence.missed = 0;
+  if (!evidence.className) evidence.className = detection.class_name;
+  evidence.lastBox = normaliseBox(detection.bbox_xyxy, result.width, result.height);
+  evidence.bestConfidence = Math.max(evidence.bestConfidence, detection.confidence);
+
+  if (quality.usable) {
+    evidence.frames += 1;
+    const isDistinct = evidence.hashes.every((hash) => hammingHex(hash, detection.appearance_hash) >= 7);
+    if (isDistinct) evidence.hashes.push(detection.appearance_hash);
+    for (const barcode of result.barcodes || []) {
+      if (barcode.value && barcodeBelongsTo(barcode, detection.bbox_xyxy)) {
+        evidence.barcodes.add(`${barcode.type}: ${barcode.value}`);
+      }
+    }
+  }
+  updateChecklist();
+  return detection;
+}
+
+function setCriterion(name, state, detail) {
+  const item = document.querySelector(`[data-criterion="${name}"]`);
+  if (!item) return;
+  item.classList.remove("pass", "progress");
+  if (state) item.classList.add(state);
+  item.querySelector(".criterion-icon").textContent = state === "pass" ? "✓" : state === "progress" ? "◔" : "○";
+  item.querySelector("small").textContent = detail;
+}
+
+function updateChecklist() {
+  const coverage = Math.min(100, evidence.hashes.length * 20);
+  $("coverage").textContent = `${coverage}%`;
+  const containerReady = evidence.frames >= 3;
+  setCriterion("container", containerReady ? "pass" : evidence.frames ? "progress" : "",
+    evidence.className
+      ? `${labels[evidence.className] || evidence.className} · ${evidence.frames}/3 stable frames · ${Math.round(evidence.bestConfidence * 100)}% best confidence`
+      : "Waiting for a stable bottle or can");
+  setCriterion("views", coverage >= 80 ? "pass" : coverage ? "progress" : "",
+    `${evidence.hashes.length} distinct appearance${evidence.hashes.length === 1 ? "" : "s"} · estimated ${coverage}% coverage`);
+  const codes = [...evidence.barcodes];
+  setCriterion("barcode", codes.length ? "pass" : evidence.frames ? "progress" : "",
+    codes.length ? codes.join(" · ") : "Searching with the barcode reader");
+
+  const outcome = $("outcome");
+  if (!containerReady) {
+    outcome.className = "outcome";
+    outcome.innerHTML = "<strong>More evidence required</strong><span>Keep one container clearly in view.</span>";
+  } else {
+    outcome.className = "outcome pending";
+    outcome.innerHTML = "<strong>Container inspection in progress</strong><span>Deposit Mark, empty-state and damage models are still required before refund readiness can be assessed.</span>";
+  }
 }
 
 async function showImage(blob, title) {
@@ -30,29 +158,26 @@ async function showImage(blob, title) {
   return frame;
 }
 
-function renderDetections(frame, result) {
+function addBox(frame, detection, result, index) {
+  const [x1, y1, x2, y2] = detection.bbox_xyxy;
+  const box = document.createElement("div");
+  box.className = `box class-${detection.class_id}`;
+  box.style.left = `${100 * x1 / result.width}%`;
+  box.style.top = `${100 * y1 / result.height}%`;
+  box.style.width = `${100 * (x2 - x1) / result.width}%`;
+  box.style.height = `${100 * (y2 - y1) / result.height}%`;
+  const tag = document.createElement("span");
+  tag.textContent = `${index + 1} · ${Math.round(detection.confidence * 100)}%`;
+  box.append(tag);
+  frame.append(box);
+}
+
+function renderResultCards(result) {
   $("count").textContent = result.detections.length;
   $("timing").textContent = `${result.inference_ms.toFixed(1)} ms`;
   const list = $("detections");
   list.replaceChildren();
-  if (!result.detections.length) {
-    $("message").textContent = "No bottle or can met the confidence threshold. Try a clearer or closer view.";
-    return;
-  }
-  $("message").textContent = `${result.detections.length} container${result.detections.length === 1 ? "" : "s"} detected.`;
   result.detections.forEach((detection, index) => {
-    const [x1, y1, x2, y2] = detection.bbox_xyxy;
-    const box = document.createElement("div");
-    box.className = `box class-${detection.class_id}`;
-    box.style.left = `${100 * x1 / result.width}%`;
-    box.style.top = `${100 * y1 / result.height}%`;
-    box.style.width = `${100 * (x2 - x1) / result.width}%`;
-    box.style.height = `${100 * (y2 - y1) / result.height}%`;
-    const tag = document.createElement("span");
-    tag.textContent = `${index + 1} · ${Math.round(detection.confidence * 100)}%`;
-    box.append(tag);
-    frame.append(box);
-
     const card = document.createElement("article");
     card.className = "detection";
     const number = document.createElement("span");
@@ -69,24 +194,39 @@ function renderDetections(frame, result) {
   });
 }
 
+function renderStatic(frame, result) {
+  result.detections.forEach((detection, index) => addBox(frame, detection, result, index));
+  renderResultCards(result);
+}
+
+function renderLive(result) {
+  const overlay = $("live-overlay");
+  overlay.replaceChildren();
+  result.detections.forEach((detection, index) => addBox(overlay, detection, result, index));
+  renderResultCards(result);
+}
+
+async function sendFrame(blob) {
+  const response = await fetch("/api/detect", {
+    method: "POST", headers: {"Content-Type": blob.type || "image/jpeg"}, body: blob
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+  return result;
+}
+
 async function detectBlob(blob, title) {
   if (!blob) return;
-  setBusy(true, "Running the detector…");
-  $("detections").replaceChildren();
-  $("count").textContent = "—";
+  resetInspection("Running the detector…");
+  setBusy(true);
   $("timing").textContent = "Processing";
   try {
     const frame = await showImage(blob, title);
-    const response = await fetch("/api/detect", {
-      method: "POST",
-      headers: {"Content-Type": blob.type || "image/jpeg"},
-      body: blob
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
-    renderDetections(frame, result);
+    const result = await sendFrame(blob);
+    accumulateEvidence(result);
+    renderStatic(frame, result);
+    $("message").textContent = result.detections.length ? "Single frame inspected." : "No bottle or can met the confidence threshold.";
   } catch (error) {
-    $("count").textContent = "0";
     $("timing").textContent = "Failed";
     $("message").textContent = error.message;
   } finally {
@@ -96,39 +236,88 @@ async function detectBlob(blob, title) {
 
 async function startCamera() {
   try {
-    cameraStream = await navigator.mediaDevices.getUserMedia({
-      video: {facingMode: {ideal: "environment"}},
-      audio: false
-    });
+    cameraStream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: "environment"}}, audio: false});
     $("camera").srcObject = cameraStream;
     $("camera-panel").hidden = false;
+    $("scan-button").hidden = false;
     $("capture-button").hidden = false;
     $("stop-camera-button").hidden = false;
     $("camera-button").hidden = true;
-    $("message").textContent = "Camera ready. Hold up a container and capture a frame.";
+    $("message").textContent = "Camera ready. Start live scan and rotate one container slowly.";
   } catch (error) {
     $("message").textContent = `Camera unavailable: ${error.message}`;
   }
 }
 
+function stopLiveScan() {
+  liveScanning = false;
+  clearTimeout(liveTimer);
+  liveTimer = null;
+  $("scan-button").textContent = "Start live scan";
+  $("live-dot").classList.remove("ready");
+  $("live-status-text").textContent = "Camera ready";
+}
+
 function stopCamera() {
+  stopLiveScan();
   if (cameraStream) cameraStream.getTracks().forEach((track) => track.stop());
   cameraStream = null;
   $("camera").srcObject = null;
   $("camera-panel").hidden = true;
+  $("scan-button").hidden = true;
   $("capture-button").hidden = true;
   $("stop-camera-button").hidden = true;
   $("camera-button").hidden = false;
 }
 
-function captureFrame() {
-  const video = $("camera");
-  if (!video.videoWidth) return;
-  const canvas = $("capture-canvas");
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
-  canvas.getContext("2d").drawImage(video, 0, 0);
-  canvas.toBlob((blob) => detectBlob(blob, "Camera capture"), "image/jpeg", 0.92);
+function frameBlob() {
+  return new Promise((resolve) => {
+    const video = $("camera");
+    if (!video.videoWidth) { resolve(null); return; }
+    const canvas = $("capture-canvas");
+    const scale = Math.min(1, 960 / video.videoWidth);
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(resolve, "image/jpeg", 0.84);
+  });
+}
+
+async function liveStep() {
+  if (!liveScanning || requestInFlight) return;
+  requestInFlight = true;
+  try {
+    const blob = await frameBlob();
+    if (!blob) return;
+    const result = await sendFrame(blob);
+    accumulateEvidence(result);
+    renderLive(result);
+    $("message").textContent = result.detections.length
+      ? "Tracking one container. Rotate it slowly to collect new views."
+      : "Searching for the tracked container…";
+  } catch (error) {
+    $("message").textContent = `Live scan error: ${error.message}`;
+    stopLiveScan();
+  } finally {
+    requestInFlight = false;
+    if (liveScanning) liveTimer = setTimeout(liveStep, 180);
+  }
+}
+
+function toggleLiveScan() {
+  if (liveScanning) { stopLiveScan(); return; }
+  resetInspection("Live scan started. Keep one container in view.");
+  liveScanning = true;
+  $("scan-button").textContent = "Pause live scan";
+  $("live-dot").classList.add("ready");
+  $("live-status-text").textContent = "Scanning continuously";
+  liveStep();
+}
+
+async function captureOnce() {
+  stopLiveScan();
+  const blob = await frameBlob();
+  if (blob) detectBlob(blob, "Camera capture");
 }
 
 async function checkHealth() {
@@ -149,7 +338,10 @@ $("file-input").addEventListener("change", (event) => {
   event.target.value = "";
 });
 $("camera-button").addEventListener("click", startCamera);
-$("capture-button").addEventListener("click", captureFrame);
+$("scan-button").addEventListener("click", toggleLiveScan);
+$("capture-button").addEventListener("click", captureOnce);
 $("stop-camera-button").addEventListener("click", stopCamera);
+$("reset-button").addEventListener("click", () => resetInspection());
 window.addEventListener("beforeunload", () => { stopCamera(); clearObjectUrl(); });
+resetInspection("Detections will appear here.");
 checkHealth();

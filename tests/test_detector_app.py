@@ -5,7 +5,7 @@ from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from bcrs_vision.detector_app import make_handler
+from bcrs_vision.detector_app import _average_hash, make_handler
 
 
 class FakeDetector:
@@ -22,7 +22,10 @@ class FakeDetector:
                 "class_name": "metal_can",
                 "confidence": 0.91,
                 "bbox_xyxy": [10, 20, 80, 190],
+                "appearance_hash": "0123456789abcdef",
             }],
+            "frame_quality": {"usable": True, "blur_score": 99.0, "brightness": 128.0, "reasons": []},
+            "barcodes": [],
         }
 
 
@@ -45,7 +48,9 @@ class DetectorAppTests(unittest.TestCase):
         with urlopen(self.base + "/api/health") as response:
             self.assertEqual(json.load(response)["model"], "fake.pt")
         with urlopen(self.base + "/") as response:
-            self.assertIn(b"Capture &amp; detect", response.read())
+            page = response.read()
+            self.assertIn(b"Start live scan", page)
+            self.assertIn(b"Evidence checklist", page)
 
     def test_raw_image_upload_returns_detections(self):
         request = Request(
@@ -57,7 +62,17 @@ class DetectorAppTests(unittest.TestCase):
         with urlopen(request) as response:
             result = json.load(response)
         self.assertEqual(result["detections"][0]["class_name"], "metal_can")
+        self.assertEqual(result["detections"][0]["appearance_hash"], "0123456789abcdef")
+        self.assertTrue(result["frame_quality"]["usable"])
         self.assertEqual(self.detector.last_image, b"fake jpeg bytes")
+
+    def test_average_hash_is_stable_and_compact(self):
+        from PIL import Image
+
+        image = Image.new("RGB", (20, 10), color=(80, 120, 160))
+        first = _average_hash(image)
+        self.assertEqual(first, _average_hash(image.copy()))
+        self.assertEqual(len(first), 16)
 
     def test_wrong_content_type_is_rejected(self):
         request = Request(

@@ -13,9 +13,9 @@
   </header>
   <main class="shell">
     <section class="intro">
-      <p class="eyebrow">PHOTO → DETECTOR → CONTAINER BOXES</p>
-      <h1>Show the model a new bottle or can.</h1>
-      <p>Upload a photograph or capture one using this device’s camera. Processing stays on the computer running this local server.</p>
+      <p class="eyebrow">LIVE CAMERA → MULTI-VIEW EVIDENCE → CHECKLIST</p>
+      <h1>Rotate one container while the evidence builds.</h1>
+      <p>Run a continuous local scan, capture one frame, or upload a photograph. Good frames contribute to the same-container inspection session.</p>
       <div class="model-line"><span id="ready-dot" class="dot"></span><span id="model-status">Connecting to detector…</span></div>
     </section>
 
@@ -23,13 +23,19 @@
       <label class="button primary" for="file-input">Choose an image</label>
       <input id="file-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
       <button id="camera-button" class="button secondary" type="button">Use camera</button>
-      <button id="capture-button" class="button primary" type="button" hidden>Capture &amp; detect</button>
+      <button id="scan-button" class="button primary" type="button" hidden>Start live scan</button>
+      <button id="capture-button" class="button secondary" type="button" hidden>Capture once</button>
       <button id="stop-camera-button" class="button quiet" type="button" hidden>Stop camera</button>
+      <button id="reset-button" class="button quiet" type="button">Reset inspection</button>
     </section>
 
     <section id="camera-panel" class="camera-panel" hidden>
-      <video id="camera" autoplay playsinline muted></video>
+      <div id="camera-frame" class="camera-frame">
+        <video id="camera" autoplay playsinline muted></video>
+        <div id="live-overlay" class="live-overlay"></div>
+      </div>
       <canvas id="capture-canvas" hidden></canvas>
+      <div class="live-status"><span id="live-dot" class="dot"></span><span id="live-status-text">Camera ready</span></div>
     </section>
 
     <section class="workspace">
@@ -43,12 +49,23 @@
         </div>
       </div>
       <aside class="results-panel">
-        <div class="panel-head"><div><p class="eyebrow">RESULTS</p><h2>Containers</h2></div><strong id="count">0</strong></div>
+        <div class="panel-head"><div><p class="eyebrow">INSPECTION</p><h2>Evidence checklist</h2></div><strong id="coverage">0%</strong></div>
         <p id="message" class="message">Detections will appear here.</p>
+        <div id="checklist" class="checklist">
+          <article class="criterion" data-criterion="container"><span class="criterion-icon">○</span><div><strong>Container tracked</strong><small>Waiting for a stable bottle or can</small></div></article>
+          <article class="criterion" data-criterion="views"><span class="criterion-icon">○</span><div><strong>Multiple useful views</strong><small>Rotate the same container slowly</small></div></article>
+          <article class="criterion" data-criterion="barcode"><span class="criterion-icon">○</span><div><strong>Barcode readable</strong><small>Searching with the barcode reader</small></div></article>
+          <article class="criterion blocked" data-criterion="deposit"><span class="criterion-icon">◇</span><div><strong>BCRS Deposit Mark</strong><small>Attribute model awaiting marked samples</small></div></article>
+          <article class="criterion blocked" data-criterion="empty"><span class="criterion-icon">◇</span><div><strong>Container empty</strong><small>Attribute model not trained yet</small></div></article>
+          <article class="criterion blocked" data-criterion="condition"><span class="criterion-icon">◇</span><div><strong>Uncrushed and intact</strong><small>Damage model not trained yet</small></div></article>
+        </div>
+        <div id="outcome" class="outcome"><strong>More evidence required</strong><span>The app cannot assess refund readiness yet.</span></div>
+        <div class="subhead"><span>Current frame</span><span id="frame-quality">—</span></div>
+        <div class="panel-head compact"><h3>Containers</h3><strong id="count">0</strong></div>
         <div id="detections" class="detections"></div>
       </aside>
     </section>
-    <p class="caution">This version detects plastic bottles and metal cans only. Eligibility attributes and the assessment result will be connected in the next pipeline stage.</p>
+    <p class="caution">Container tracking, view coverage and barcode decoding are active. Deposit Mark, empty-state and damage items stay explicitly unavailable until their attribute models have suitable training examples.</p>
   </main>
   <script src="/detector.js" defer></script>
 </body>

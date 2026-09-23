@@ -1,4 +1,4 @@
-"""Local upload and camera-snapshot application for a trained detector."""
+"""Local upload and continuous-camera application for a trained detector."""
 
 from __future__ import annotations
 
@@ -64,6 +64,8 @@ class UltralyticsDetector:
         if width * height > 50_000_000:
             raise ValueError("Image dimensions are too large")
 
+        frame_analysis = _analyse_frame(image)
+
         started = time.perf_counter()
         with self._lock:
             result = self._model.predict(
@@ -77,12 +79,23 @@ class UltralyticsDetector:
         detections: list[dict[str, Any]] = []
         for box in result.boxes:
             class_id = int(box.cls.item())
+            coordinates = [round(float(value), 2) for value in box.xyxy[0].tolist()]
+            x1, y1, x2, y2 = coordinates
+            crop = image.crop(
+                (
+                    max(0, int(x1)),
+                    max(0, int(y1)),
+                    min(width, int(x2)),
+                    min(height, int(y2)),
+                )
+            )
             detections.append(
                 {
                     "class_id": class_id,
                     "class_name": str(names[class_id]),
                     "confidence": round(float(box.conf.item()), 6),
-                    "bbox_xyxy": [round(float(value), 2) for value in box.xyxy[0].tolist()],
+                    "bbox_xyxy": coordinates,
+                    "appearance_hash": _average_hash(crop),
                 }
             )
         detections.sort(key=lambda item: item["confidence"], reverse=True)
@@ -91,7 +104,70 @@ class UltralyticsDetector:
             "height": height,
             "detections": detections,
             "inference_ms": round(elapsed_ms, 1),
+            **frame_analysis,
         }
+
+
+def _average_hash(image: Any) -> str:
+    """Return a compact appearance signature for estimating distinct viewpoints."""
+    if image.width == 0 or image.height == 0:
+        return "0" * 16
+    grayscale = image.convert("L").resize((8, 8))
+    pixel_source = getattr(grayscale, "get_flattened_data", grayscale.getdata)
+    pixels = list(pixel_source())
+    average = sum(pixels) / len(pixels)
+    bits = "".join("1" if value >= average else "0" for value in pixels)
+    return f"{int(bits, 2):016x}"
+
+
+def _analyse_frame(image: Any) -> dict[str, Any]:
+    """Measure capture quality and attempt conventional 1-D barcode decoding."""
+    try:
+        import cv2
+        import numpy as np
+    except ImportError as exc:  # pragma: no cover - supplied by training extra
+        raise RuntimeError("OpenCV and NumPy are required for frame analysis") from exc
+
+    rgb = np.asarray(image)
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    blur_score = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    brightness = float(gray.mean())
+    reasons: list[str] = []
+    if blur_score < 20:
+        reasons.append("blurred")
+    if brightness < 25:
+        reasons.append("too_dark")
+    elif brightness > 235:
+        reasons.append("too_bright")
+
+    barcodes: list[dict[str, Any]] = []
+    try:
+        detector = cv2.barcode_BarcodeDetector()
+        found, decoded, barcode_types, points = detector.detectAndDecodeWithType(rgb)
+        if found and points is not None:
+            for index, value in enumerate(decoded):
+                polygon = points[index]
+                xs = [float(point[0]) for point in polygon]
+                ys = [float(point[1]) for point in polygon]
+                barcodes.append(
+                    {
+                        "value": str(value),
+                        "type": str(barcode_types[index]),
+                        "bbox_xyxy": [min(xs), min(ys), max(xs), max(ys)],
+                    }
+                )
+    except cv2.error:
+        pass
+
+    return {
+        "frame_quality": {
+            "usable": not reasons,
+            "blur_score": round(blur_score, 1),
+            "brightness": round(brightness, 1),
+            "reasons": reasons,
+        },
+        "barcodes": barcodes,
+    }
 
 
 def make_handler(
