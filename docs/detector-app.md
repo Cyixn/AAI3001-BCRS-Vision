@@ -40,7 +40,8 @@ View coverage is an inspection-progress heuristic, not a physical surface-area
 measurement. The current continuity logic is designed for one container in view
 at a time and is not a trained object re-identification model.
 
-The application does not yet infer Deposit Mark visibility, empty state, or
-damage. Those checklist items remain visibly unavailable rather than being
-guessed. They require reviewed positive and negative examples and trained
-attribute models before the rule layer can issue a refund-readiness result.
+The application does not yet infer labelled volume, Deposit Mark visibility,
+empty state, or damage. Those checklist items remain visibly unavailable rather
+than being guessed. They require product lookup or reviewed positive and
+negative examples plus trained attribute models before the rule layer can issue
+a refund-readiness result.

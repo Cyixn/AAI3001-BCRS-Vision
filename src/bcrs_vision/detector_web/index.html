@@ -55,6 +55,7 @@
           <article class="criterion" data-criterion="container"><span class="criterion-icon">○</span><div><strong>Container tracked</strong><small>Waiting for a stable bottle or can</small></div></article>
           <article class="criterion" data-criterion="views"><span class="criterion-icon">○</span><div><strong>Multiple useful views</strong><small>Rotate the same container slowly</small></div></article>
           <article class="criterion" data-criterion="barcode"><span class="criterion-icon">○</span><div><strong>Barcode readable</strong><small>Searching with the barcode reader</small></div></article>
+          <article class="criterion blocked" data-criterion="volume"><span class="criterion-icon">◇</span><div><strong>Volume from 150 ml to 3 L</strong><small>Volume reading or product lookup not connected yet</small></div></article>
           <article class="criterion blocked" data-criterion="deposit"><span class="criterion-icon">◇</span><div><strong>BCRS Deposit Mark</strong><small>Attribute model awaiting marked samples</small></div></article>
           <article class="criterion blocked" data-criterion="empty"><span class="criterion-icon">◇</span><div><strong>Container empty</strong><small>Attribute model not trained yet</small></div></article>
           <article class="criterion blocked" data-criterion="condition"><span class="criterion-icon">◇</span><div><strong>Uncrushed and intact</strong><small>Damage model not trained yet</small></div></article>
@@ -65,7 +66,7 @@
         <div id="detections" class="detections"></div>
       </aside>
     </section>
-    <p class="caution">Container tracking, view coverage and barcode decoding are active. Deposit Mark, empty-state and damage items stay explicitly unavailable until their attribute models have suitable training examples.</p>
+    <p class="caution">Container tracking, material class, view coverage and barcode decoding are active. Volume, Deposit Mark, empty-state and damage items stay explicitly unavailable until their evidence pipelines have suitable data.</p>
   </main>
   <script src="/detector.js" defer></script>
 </body>
