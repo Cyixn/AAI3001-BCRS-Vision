@@ -201,6 +201,7 @@ def make_handler(
         "/": ("index.html", "text/html; charset=utf-8"),
         "/detector.css": ("detector.css", "text/css; charset=utf-8"),
         "/detector.js": ("detector.js", "text/javascript; charset=utf-8"),
+        "/inspection-report.js": ("inspection-report.js", "text/javascript; charset=utf-8"),
     }
 
     class Handler(BaseHTTPRequestHandler):

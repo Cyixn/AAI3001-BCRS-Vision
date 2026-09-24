@@ -27,6 +27,7 @@
       <button id="capture-button" class="button secondary" type="button" hidden>Capture high-resolution still</button>
       <button id="stop-camera-button" class="button quiet" type="button" hidden>Stop camera</button>
       <button id="reset-button" class="button quiet" type="button">Reset inspection</button>
+      <button id="report-button" class="button quiet" type="button" disabled>Save inspection report</button>
     </section>
 
     <section id="camera-panel" class="camera-panel" hidden>
@@ -66,8 +67,9 @@
         <div id="detections" class="detections"></div>
       </aside>
     </section>
-    <p class="caution">Green or blue boxes show detected bottles or cans. An amber box appears only when a barcode is decoded, even if the bottle detector misses that frame. A high-resolution camera capture adds to the current inspection; missed frames no longer erase evidence. Reset before showing a different container. The Deposit Mark model has not passed testing, so it does not draw boxes or determine refund eligibility.</p>
+    <p class="caution">Green or blue boxes show detected bottles or cans. An amber box appears only when a barcode is decoded, even if the bottle detector misses that frame. A high-resolution camera capture adds to the current inspection; missed frames no longer erase evidence. Reset before showing a different container. Save inspection report downloads evidence text only, not photos. The Deposit Mark model has not passed testing, so it does not draw boxes or determine refund eligibility.</p>
   </main>
+  <script src="/inspection-report.js"></script>
   <script src="/detector.js" defer></script>
 </body>
 </html>

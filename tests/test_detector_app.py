@@ -54,6 +54,9 @@ class DetectorAppTests(unittest.TestCase):
             self.assertIn(b"Volume from 150 ml to 3 L", page)
             self.assertIn(b"Capture high-resolution still", page)
             self.assertIn(b"amber box appears only when a barcode is decoded", page)
+            self.assertIn(b"Save inspection report", page)
+        with urlopen(self.base + "/inspection-report.js") as response:
+            self.assertIn(b"buildInspectionReport", response.read())
 
     def test_raw_image_upload_returns_detections(self):
         request = Request(

@@ -5,10 +5,11 @@ let currentObjectUrl = null;
 let liveScanning = false;
 let liveTimer = null;
 let requestInFlight = false;
+let modelName = "unknown";
 
 const freshEvidence = () => ({
   className: null, frames: 0, missed: 0, bestConfidence: 0,
-  hashes: [], barcodes: new Set(), lastBox: null
+  hashes: [], barcodes: new Set(), lastBox: null, lastFrameQuality: null
 });
 let evidence = freshEvidence();
 
@@ -74,6 +75,7 @@ function chooseTrackedDetection(result) {
 function accumulateEvidence(result) {
   const detection = chooseTrackedDetection(result);
   const quality = result.frame_quality || {usable: true, reasons: []};
+  evidence.lastFrameQuality = quality;
   $("frame-quality").textContent = quality.usable
     ? `Usable · sharpness ${Math.round(quality.blur_score || 0)}`
     : `Ignored · ${(quality.reasons || []).join(", ").replaceAll("_", " ")}`;
@@ -113,6 +115,7 @@ function setCriterion(name, state, detail) {
 }
 
 function updateChecklist() {
+  $("report-button").disabled = !evidence.frames && !evidence.barcodes.size;
   $("coverage").textContent = `${evidence.hashes.length} views`;
   const containerReady = evidence.frames >= 3;
   setCriterion("container", containerReady ? "pass" : evidence.frames ? "progress" : "",
@@ -122,17 +125,36 @@ function updateChecklist() {
   setCriterion("views", evidence.hashes.length ? "progress" : "",
     `${evidence.hashes.length} varying frame${evidence.hashes.length === 1 ? "" : "s"} captured · rotation and full coverage unverified`);
   const codes = [...evidence.barcodes];
-  setCriterion("barcode", codes.length ? "pass" : evidence.frames ? "progress" : "",
-    codes.length ? codes.join(" · ") : "Searching with the barcode reader");
+  setCriterion("barcode", codes.length === 1 ? "pass" : codes.length > 1 || evidence.frames ? "progress" : "",
+    codes.length > 1 ? `Multiple barcodes decoded (${codes.length}); check that only one container was shown and reset if not.`
+      : codes.length ? codes[0] : "Searching with the barcode reader");
 
   const outcome = $("outcome");
   if (!containerReady) {
     outcome.className = "outcome";
     outcome.innerHTML = "<strong>More evidence required</strong><span>Keep one container clearly in view.</span>";
+  } else if (codes.length > 1) {
+    outcome.className = "outcome pending";
+    outcome.innerHTML = "<strong>Check the scanned container</strong><span>More than one barcode was decoded. Reset and scan one physical container at a time.</span>";
   } else {
     outcome.className = "outcome pending";
     outcome.innerHTML = "<strong>Container inspection in progress</strong><span>Deposit Mark, empty-state and damage models are still required before refund readiness can be assessed.</span>";
   }
+}
+
+function downloadInspectionReport() {
+  if (!evidence.frames && !evidence.barcodes.size) return;
+  const timestamp = new Date().toISOString();
+  const report = buildInspectionReport(evidence, modelName, timestamp);
+  const blob = new Blob([`${JSON.stringify(report, null, 2)}\n`], {type: "application/json"});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `bcrs-inspection-${timestamp.replaceAll(":", "-")}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 async function showImage(blob, title) {
@@ -347,6 +369,7 @@ async function checkHealth() {
     const health = await response.json();
     if (!response.ok) throw new Error("not ready");
     $("ready-dot").classList.add("ready");
+    modelName = health.model;
     $("model-status").textContent = `${health.model} ready`;
   } catch {
     $("model-status").textContent = "Detector unavailable";
@@ -363,6 +386,7 @@ $("scan-button").addEventListener("click", toggleLiveScan);
 $("capture-button").addEventListener("click", captureOnce);
 $("stop-camera-button").addEventListener("click", stopCamera);
 $("reset-button").addEventListener("click", () => resetInspection());
+$("report-button").addEventListener("click", downloadInspectionReport);
 window.addEventListener("beforeunload", () => { stopCamera(); clearObjectUrl(); });
 resetInspection("Detections will appear here.");
 checkHealth();

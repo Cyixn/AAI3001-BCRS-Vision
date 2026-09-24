@@ -36,6 +36,9 @@ The active pipeline shows:
 - decoded conventional 1-D barcodes when OpenCV can read them, with an amber
   box around each successfully decoded barcode
 - local inference time and a resettable inspection session
+- a downloadable inspection report containing the accumulated class, frame
+  count, varying-view count, decoded barcodes, and latest frame-quality result;
+  it contains no image data and explicitly leaves eligibility unverified
 
 The varying-frame count cannot establish how much of the container has been
 seen. The current continuity logic is designed for one container in view at a
@@ -46,6 +49,10 @@ to the current inspection rather than clearing it. The scanner retains
 collected evidence through missed frames and pause/resume; use **Reset
 inspection** before showing a different physical container. A decoded barcode
 can fill its checklist item even if the bottle model misses that frame.
+Use **Save inspection report** to download the current evidence as JSON for
+review or troubleshooting. If more than one distinct barcode is decoded, the
+app flags the scan for review because it may have seen multiple containers.
+The saved report is not a refund decision or proof of full surface coverage.
 
 The barcode decoder receives BGR pixels, as required by OpenCV, and retries
 with 2× grayscale or (for small frames) 3× grayscale if its first pass cannot
