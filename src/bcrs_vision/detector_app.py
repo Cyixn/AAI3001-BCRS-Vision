@@ -143,12 +143,33 @@ def _analyse_frame(image: Any) -> dict[str, Any]:
     barcodes: list[dict[str, Any]] = []
     try:
         detector = cv2.barcode_BarcodeDetector()
-        found, decoded, barcode_types, points = detector.detectAndDecodeWithType(rgb)
-        if found and points is not None:
+        # Try native pixels first; small/soft barcodes sometimes decode only
+        # after upscaling. Coordinates from the fallback are mapped back to the
+        # original frame so browser overlays remain aligned.
+        def candidates():
+            yield cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), 1, None
+            if max(image.width, image.height) <= 2560:
+                yield cv2.resize(gray, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC), 2, None
+            if max(image.width, image.height) <= 1800:
+                yield cv2.resize(gray, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC), 3, None
+            yield cv2.rotate(gray, cv2.ROTATE_90_CLOCKWISE), 1, "cw"
+            yield cv2.rotate(gray, cv2.ROTATE_90_COUNTERCLOCKWISE), 1, "ccw"
+
+        for pixels, scale, rotation in candidates():
+            found, decoded, barcode_types, points = detector.detectAndDecodeWithType(pixels)
+            if not found or points is None:
+                continue
             for index, value in enumerate(decoded):
+                if not value:
+                    continue
                 polygon = points[index]
-                xs = [float(point[0]) for point in polygon]
-                ys = [float(point[1]) for point in polygon]
+                coordinates = [(float(point[0]) / scale, float(point[1]) / scale) for point in polygon]
+                if rotation == "cw":
+                    coordinates = [(y, image.height - x) for x, y in coordinates]
+                elif rotation == "ccw":
+                    coordinates = [(image.width - y, x) for x, y in coordinates]
+                xs = [x for x, _ in coordinates]
+                ys = [y for _, y in coordinates]
                 barcodes.append(
                     {
                         "value": str(value),
@@ -156,6 +177,8 @@ def _analyse_frame(image: Any) -> dict[str, Any]:
                         "bbox_xyxy": [min(xs), min(ys), max(xs), max(ys)],
                     }
                 )
+            if barcodes:
+                break
     except cv2.error:
         pass
 

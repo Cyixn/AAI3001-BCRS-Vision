@@ -71,14 +71,6 @@ function chooseTrackedDetection(result) {
   })[0];
 }
 
-function barcodeBelongsTo(barcode, box) {
-  if (!barcode.bbox_xyxy) return true;
-  const [x1, y1, x2, y2] = barcode.bbox_xyxy;
-  const centerX = (x1 + x2) / 2;
-  const centerY = (y1 + y2) / 2;
-  return centerX >= box[0] && centerX <= box[2] && centerY >= box[1] && centerY <= box[3];
-}
-
 function accumulateEvidence(result) {
   const detection = chooseTrackedDetection(result);
   const quality = result.frame_quality || {usable: true, reasons: []};
@@ -86,21 +78,15 @@ function accumulateEvidence(result) {
     ? `Usable · sharpness ${Math.round(quality.blur_score || 0)}`
     : `Ignored · ${(quality.reasons || []).join(", ").replaceAll("_", " ")}`;
 
+  // A valid decoded barcode is evidence even when the bottle model misses a
+  // frame. This scanner handles one physical container per inspection.
+  for (const barcode of result.barcodes || []) {
+    if (barcode.value) evidence.barcodes.add(`${barcode.type}: ${barcode.value}`);
+  }
+
   if (!detection) {
-    if (quality.usable && evidence.lastBox) {
-      const previousBox = [
-        evidence.lastBox[0] * result.width, evidence.lastBox[1] * result.height,
-        evidence.lastBox[2] * result.width, evidence.lastBox[3] * result.height
-      ];
-      for (const barcode of result.barcodes || []) {
-        if (barcode.value && barcodeBelongsTo(barcode, previousBox)) {
-          evidence.barcodes.add(`${barcode.type}: ${barcode.value}`);
-        }
-      }
-    }
     evidence.missed += 1;
-    if (evidence.missed >= 6) resetInspection("The tracked container left view. Inspection reset.");
-    else updateChecklist();
+    updateChecklist();
     return null;
   }
   evidence.missed = 0;
@@ -112,11 +98,6 @@ function accumulateEvidence(result) {
     evidence.frames += 1;
     const isDistinct = evidence.hashes.every((hash) => hammingHex(hash, detection.appearance_hash) >= 7);
     if (isDistinct) evidence.hashes.push(detection.appearance_hash);
-    for (const barcode of result.barcodes || []) {
-      if (barcode.value && barcodeBelongsTo(barcode, detection.bbox_xyxy)) {
-        evidence.barcodes.add(`${barcode.type}: ${barcode.value}`);
-      }
-    }
   }
   updateChecklist();
   return detection;
@@ -136,7 +117,7 @@ function updateChecklist() {
   const containerReady = evidence.frames >= 3;
   setCriterion("container", containerReady ? "pass" : evidence.frames ? "progress" : "",
     evidence.className
-      ? `${labels[evidence.className] || evidence.className} · ${evidence.frames}/3 stable frames · ${Math.round(evidence.bestConfidence * 100)}% best confidence`
+      ? `${labels[evidence.className] || evidence.className} · ${evidence.frames}/3 stable frames · ${Math.round(evidence.bestConfidence * 100)}% best confidence${evidence.missed ? " · temporarily out of view" : ""}`
       : "Waiting for a stable bottle or can");
   setCriterion("views", evidence.hashes.length ? "progress" : "",
     `${evidence.hashes.length} varying frame${evidence.hashes.length === 1 ? "" : "s"} captured · rotation and full coverage unverified`);
@@ -183,6 +164,22 @@ function addBox(frame, detection, result, index) {
   frame.append(box);
 }
 
+function addBarcodeBox(frame, barcode, result) {
+  if (!barcode.value || !barcode.bbox_xyxy) return;
+  const [x1, y1, x2, y2] = barcode.bbox_xyxy;
+  if (![x1, y1, x2, y2].every(Number.isFinite) || x2 <= x1 || y2 <= y1) return;
+  const box = document.createElement("div");
+  box.className = "box barcode-box";
+  box.style.left = `${100 * x1 / result.width}%`;
+  box.style.top = `${100 * y1 / result.height}%`;
+  box.style.width = `${100 * (x2 - x1) / result.width}%`;
+  box.style.height = `${100 * (y2 - y1) / result.height}%`;
+  const tag = document.createElement("span");
+  tag.textContent = `Barcode decoded${barcode.type ? ` · ${barcode.type}` : ""}`;
+  box.append(tag);
+  frame.append(box);
+}
+
 function renderResultCards(result) {
   $("count").textContent = result.detections.length;
   $("timing").textContent = `${result.inference_ms.toFixed(1)} ms`;
@@ -207,6 +204,7 @@ function renderResultCards(result) {
 
 function renderStatic(frame, result) {
   result.detections.forEach((detection, index) => addBox(frame, detection, result, index));
+  (result.barcodes || []).forEach((barcode) => addBarcodeBox(frame, barcode, result));
   renderResultCards(result);
 }
 
@@ -214,6 +212,7 @@ function renderLive(result) {
   const overlay = $("live-overlay");
   overlay.replaceChildren();
   result.detections.forEach((detection, index) => addBox(overlay, detection, result, index));
+  (result.barcodes || []).forEach((barcode) => addBarcodeBox(overlay, barcode, result));
   renderResultCards(result);
 }
 
@@ -226,9 +225,9 @@ async function sendFrame(blob) {
   return result;
 }
 
-async function detectBlob(blob, title) {
+async function detectBlob(blob, title, preserveEvidence = false) {
   if (!blob) return;
-  resetInspection("Running the detector…");
+  if (!preserveEvidence) resetInspection("Running the detector…");
   setBusy(true);
   $("timing").textContent = "Processing";
   try {
@@ -236,7 +235,11 @@ async function detectBlob(blob, title) {
     const result = await sendFrame(blob);
     accumulateEvidence(result);
     renderStatic(frame, result);
-    $("message").textContent = result.detections.length ? "Single frame inspected." : "No bottle or can met the confidence threshold.";
+    $("message").textContent = result.detections.length
+      ? "Single frame inspected."
+      : result.barcodes?.length
+        ? "Barcode decoded; no bottle or can met the detector threshold. Keep this one container in view."
+        : "No bottle or barcode was detected in this frame. Try a closer, steadier view.";
   } catch (error) {
     $("timing").textContent = "Failed";
     $("message").textContent = error.message;
@@ -289,7 +292,7 @@ function frameBlob(fullResolution = false) {
     const video = $("camera");
     if (!video.videoWidth) { resolve(null); return; }
     const canvas = $("capture-canvas");
-    const scale = fullResolution ? 1 : Math.min(1, 960 / video.videoWidth);
+    const scale = fullResolution ? 1 : Math.min(1, 1280 / video.videoWidth);
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
     canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -308,7 +311,11 @@ async function liveStep() {
     renderLive(result);
     $("message").textContent = result.detections.length
       ? "Tracking one container. Rotate it slowly to collect new views."
-      : "Searching for the tracked container…";
+      : result.barcodes?.length
+        ? "Barcode decoded. Bottle or can not detected in this frame; evidence was retained."
+        : evidence.frames || evidence.barcodes.size
+          ? "Container temporarily out of view; evidence retained. Reset before showing a different container."
+          : "Searching for a bottle, can, or readable barcode…";
   } catch (error) {
     $("message").textContent = `Live scan error: ${error.message}`;
     stopLiveScan();
@@ -320,7 +327,7 @@ async function liveStep() {
 
 function toggleLiveScan() {
   if (liveScanning) { stopLiveScan(); return; }
-  resetInspection("Live scan started. Keep one container in view.");
+  if (!evidence.frames && !evidence.barcodes.size) resetInspection("Live scan started. Keep one container in view.");
   liveScanning = true;
   $("scan-button").textContent = "Pause live scan";
   $("live-dot").classList.add("ready");
@@ -331,7 +338,7 @@ function toggleLiveScan() {
 async function captureOnce() {
   stopLiveScan();
   const blob = await frameBlob(true);
-  if (blob) detectBlob(blob, "Camera capture");
+  if (blob) detectBlob(blob, "Camera capture", true);
 }
 
 async function checkHealth() {

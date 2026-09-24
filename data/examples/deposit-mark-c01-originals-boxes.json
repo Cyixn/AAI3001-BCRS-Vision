@@ -1,0 +1,11 @@
+{
+  "status": "assistant_provisional_not_reviewed",
+  "class_name": "bcrs_deposit_mark",
+  "notes": "Additional original-resolution views of four C01 physical containers already assigned to train. Boxes are native 1920x2560 pixels. Other recycling and Healthier Choice symbols are not Deposit Marks.",
+  "images": [
+    {"path": "C01/C01-S01/C01-003/6158777936631239619.jpg", "container_id": "C01-003", "bbox": [1050, 1412, 1214, 1579]},
+    {"path": "C01/C01-S01/C01-004/6158777936631239624.jpg", "container_id": "C01-004", "bbox": [1055, 1572, 1214, 1718]},
+    {"path": "C01/C01-S01/C01-006/6158777936631239637.jpg", "container_id": "C01-006", "bbox": [983, 2091, 1105, 2218]},
+    {"path": "C01/C01-S01/C01-007/6158777936631239643.jpg", "container_id": "C01-007", "bbox": [980, 1916, 1098, 2035]}
+  ]
+}

@@ -33,19 +33,36 @@ The active pipeline shows:
 - a lightweight same-container continuity heuristic based on class and box overlap
 - frame-quality screening for blur and extreme brightness
 - a count of visually varying frames as a prompt to rotate the container
-- decoded conventional 1-D barcodes when OpenCV can read them
+- decoded conventional 1-D barcodes when OpenCV can read them, with an amber
+  box around each successfully decoded barcode
 - local inference time and a resettable inspection session
 
 The varying-frame count cannot establish how much of the container has been
 seen. The current continuity logic is designed for one container in view at a
 time and is not a trained object re-identification model. Live frames are
-resized to 960 pixels wide for responsiveness. **Capture high-resolution still**
-uses the camera's full available resolution for barcode reading; uploading an
-original phone photo may work better still. A visually clear barcode may fail
-to decode because of focus, glare, size, angle, or limitations of the reader.
+resized to 1280 pixels wide for better barcode detail. **Capture
+high-resolution still** uses the camera's full available resolution and adds
+to the current inspection rather than clearing it. The scanner retains
+collected evidence through missed frames and pause/resume; use **Reset
+inspection** before showing a different physical container. A decoded barcode
+can fill its checklist item even if the bottle model misses that frame.
+
+The barcode decoder receives BGR pixels, as required by OpenCV, and retries
+with 2× grayscale or (for small frames) 3× grayscale if its first pass cannot
+read the code, then with clockwise and counter-clockwise 90° views. Returned
+box coordinates are mapped back to the original image. This recovered a
+barcode in a second original Nat's Bee photo that failed the first pass.
+An amber box still requires an actual decode; focus, glare, size, tilt, and
+limitations of the reader can prevent that even when bars are visible.
 
 The application does not yet infer labelled volume, Deposit Mark visibility,
 empty state, or damage. Those checklist items remain visibly unavailable rather
 than being guessed. They require product lookup or reviewed positive and
 negative examples plus trained attribute models before the rule layer can issue
 a refund-readiness result.
+In particular, no Deposit Mark box is drawn until a mark-localization model
+passes held-out testing. Two
+[provisional localization experiments](experiments/deposit-mark-starter.md)
+were trained, including one augmented with four original C01 views, but neither
+produced usable mark boxes at a practical confidence threshold. Their
+checkpoints are not used by the app.

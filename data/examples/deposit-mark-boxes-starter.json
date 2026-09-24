@@ -1,0 +1,18 @@
+{
+  "status": "assistant_provisional_not_reviewed",
+  "class_name": "bcrs_deposit_mark",
+  "notes": "Tight first-pass boxes around the 10-cent SG RETURN mark in native image pixels. C03-P50-07 is excluded because the mark is too blurred to localize reliably.",
+  "boxes": {
+    "C01-P50-03": [1333, 3011, 1447, 3145],
+    "C01-P50-10": [1452, 3704, 1623, 3842],
+    "C02-P50-04": [1065, 1653, 1231, 1868],
+    "C02-P50-07": [1524, 2894, 1785, 3154],
+    "C02-P50-09": [873, 2293, 1023, 2528],
+    "C03-P50-02": [518, 738, 559, 781],
+    "C03-P50-09": [621, 479, 672, 533],
+    "C05-P50-01": [1897, 3148, 2056, 3351],
+    "C05-P50-03": [1125, 1806, 1251, 1954],
+    "C05-P50-05": [1565, 3283, 1751, 3504],
+    "C05-P50-07": [1494, 3760, 1691, 3992]
+  }
+}
