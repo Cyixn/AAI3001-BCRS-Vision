@@ -56,7 +56,7 @@
           <article class="criterion" data-criterion="container"><span class="criterion-icon">○</span><div><strong>Container tracked</strong><small>Waiting for a stable bottle or can</small></div></article>
           <article class="criterion" data-criterion="views"><span class="criterion-icon">○</span><div><strong>Varying views captured</strong><small>Rotate the same container slowly</small></div></article>
           <article class="criterion" data-criterion="barcode"><span class="criterion-icon">○</span><div><strong>Barcode readable</strong><small>Searching with the barcode reader</small></div></article>
-          <article class="criterion blocked" data-criterion="volume"><span class="criterion-icon">◇</span><div><strong>Volume from 150 ml to 3 L</strong><small>Volume reading or product lookup not connected yet</small></div></article>
+          <article class="criterion blocked" data-criterion="volume"><span class="criterion-icon">◇</span><div><strong>Volume from 150 ml to 3 L</strong><small>Show a barcode to check known photo-backed products</small></div></article>
           <article class="criterion blocked" data-criterion="deposit"><span class="criterion-icon">◇</span><div><strong>BCRS Deposit Mark</strong><small>Experimental detector has not passed testing</small></div></article>
           <article class="criterion blocked" data-criterion="empty"><span class="criterion-icon">◇</span><div><strong>Container empty</strong><small>Attribute model not trained yet</small></div></article>
           <article class="criterion blocked" data-criterion="condition"><span class="criterion-icon">◇</span><div><strong>Uncrushed and intact</strong><small>Damage model not trained yet</small></div></article>
@@ -67,7 +67,7 @@
         <div id="detections" class="detections"></div>
       </aside>
     </section>
-    <p class="caution">Green or blue boxes show detected bottles or cans. An amber box appears only when a barcode is decoded, even if the bottle detector misses that frame. A high-resolution camera capture adds to the current inspection; missed frames no longer erase evidence. Reset before showing a different container. Save inspection report downloads evidence text only, not photos. The Deposit Mark model has not passed testing, so it does not draw boxes or determine refund eligibility.</p>
+    <p class="caution">Green or blue boxes show detected bottles or cans. An amber box appears only when a barcode is decoded, even if the bottle detector misses that frame. Known barcodes can supply a photo-checked printed volume, not official product registration. A high-resolution camera capture adds to the current inspection; missed frames no longer erase evidence. Reset before showing a different container. Save inspection report downloads evidence text only, not photos. The Deposit Mark model has not passed testing, so it does not draw boxes or determine refund eligibility.</p>
   </main>
   <script src="/inspection-report.js"></script>
   <script src="/detector.js" defer></script>

@@ -9,7 +9,8 @@ let modelName = "unknown";
 
 const freshEvidence = () => ({
   className: null, frames: 0, missed: 0, bestConfidence: 0,
-  hashes: [], barcodes: new Set(), lastBox: null, lastFrameQuality: null
+  hashes: [], barcodes: new Set(), products: new Map(), lastBox: null, lastFrameQuality: null,
+  mode: "none", images: 0
 });
 let evidence = freshEvidence();
 
@@ -73,6 +74,7 @@ function chooseTrackedDetection(result) {
 }
 
 function accumulateEvidence(result) {
+  evidence.images += 1;
   const detection = chooseTrackedDetection(result);
   const quality = result.frame_quality || {usable: true, reasons: []};
   evidence.lastFrameQuality = quality;
@@ -84,6 +86,9 @@ function accumulateEvidence(result) {
   // frame. This scanner handles one physical container per inspection.
   for (const barcode of result.barcodes || []) {
     if (barcode.value) evidence.barcodes.add(`${barcode.type}: ${barcode.value}`);
+  }
+  for (const product of result.product_matches || []) {
+    evidence.products.set(`${product.barcode_type}: ${product.barcode}`, product);
   }
 
   if (!detection) {
@@ -115,24 +120,49 @@ function setCriterion(name, state, detail) {
 }
 
 function updateChecklist() {
-  $("report-button").disabled = !evidence.frames && !evidence.barcodes.size;
-  $("coverage").textContent = `${evidence.hashes.length} views`;
-  const containerReady = evidence.frames >= 3;
+  const singleImage = evidence.mode === "single_image";
+  $("report-button").disabled = !evidence.className && !evidence.barcodes.size;
+  $("coverage").textContent = singleImage ? `${evidence.images} image${evidence.images === 1 ? "" : "s"}` : `${evidence.hashes.length} varied frames`;
+  document.querySelector('[data-criterion="container"] strong').textContent = singleImage ? "Container detected" : "Container tracked";
+  const containerReady = singleImage ? Boolean(evidence.className) : evidence.frames >= 3;
   setCriterion("container", containerReady ? "pass" : evidence.frames ? "progress" : "",
     evidence.className
-      ? `${labels[evidence.className] || evidence.className} · ${evidence.frames}/3 stable frames · ${Math.round(evidence.bestConfidence * 100)}% best confidence${evidence.missed ? " · temporarily out of view" : ""}`
-      : "Waiting for a stable bottle or can");
-  setCriterion("views", evidence.hashes.length ? "progress" : "",
-    `${evidence.hashes.length} varying frame${evidence.hashes.length === 1 ? "" : "s"} captured · rotation and full coverage unverified`);
+      ? singleImage
+        ? `${labels[evidence.className] || evidence.className} · ${Math.round(evidence.bestConfidence * 100)}% detector confidence in this image`
+        : `${labels[evidence.className] || evidence.className} · ${evidence.frames}/3 stable frames · ${Math.round(evidence.bestConfidence * 100)}% best confidence${evidence.missed ? " · temporarily out of view" : ""}`
+      : singleImage && evidence.images ? "No bottle or can detected in this image" : "Waiting for a bottle or can");
+  document.querySelector('[data-criterion="views"]').classList.toggle("blocked", singleImage);
+  document.querySelector('[data-criterion="views"] strong').textContent = "Visual changes recorded";
+  setCriterion("views", singleImage ? "" : evidence.hashes.length ? "progress" : "",
+    singleImage ? "Not applicable to one image; use live scan or capture more angles"
+      : `${evidence.hashes.length} distinct appearance sample${evidence.hashes.length === 1 ? "" : "s"} · rotation and full coverage unverified`);
   const codes = [...evidence.barcodes];
-  setCriterion("barcode", codes.length === 1 ? "pass" : codes.length > 1 || evidence.frames ? "progress" : "",
-    codes.length > 1 ? `Multiple barcodes decoded (${codes.length}); check that only one container was shown and reset if not.`
-      : codes.length ? codes[0] : "Searching with the barcode reader");
+  setCriterion("barcode", codes.length === 1 ? "pass" : codes.length > 1 || evidence.frames || (singleImage && evidence.images) ? "progress" : "",
+    codes.length > 1 ? `Conflicting reads: ${codes.join(" · ")}. Reset and scan one container again.`
+      : codes.length ? codes[0] : singleImage && evidence.images
+        ? "No barcode decoded from this image; visible bars alone do not confirm a readable code"
+        : "Searching with the barcode reader");
+  const product = codes.length === 1 ? evidence.products.get(codes[0]) : null;
+  const classConflict = product && evidence.className && product.container_class !== evidence.className;
+  const volumeReady = product && !classConflict && product.volume_ml >= 150 && product.volume_ml <= 3000;
+  const volumeItem = document.querySelector('[data-criterion="volume"]');
+  volumeItem.classList.toggle("blocked", !product);
+  setCriterion("volume", volumeReady ? "pass" : product ? "progress" : "",
+    codes.length > 1 ? "Multiple barcodes: volume cannot be linked to one container"
+      : classConflict ? "Product record conflicts with detected container class; review scan"
+        : product ? `${product.volume_ml} ml · ${product.name} · size checked against team photos, not an official registry`
+          : codes.length ? "No photo-checked volume record for this barcode yet"
+            : "Show a barcode to check known photo-backed products");
 
   const outcome = $("outcome");
-  if (!containerReady) {
+  if (singleImage && containerReady) {
+    outcome.className = "outcome pending";
+    outcome.innerHTML = "<strong>Single image analysed</strong><span>Deposit Mark, empty-state and damage are not assessed yet. This is not a refund decision.</span>";
+  } else if (!containerReady) {
     outcome.className = "outcome";
-    outcome.innerHTML = "<strong>More evidence required</strong><span>Keep one container clearly in view.</span>";
+    outcome.innerHTML = singleImage
+      ? "<strong>No container detected</strong><span>Try a clearer image showing the whole bottle or can.</span>"
+      : "<strong>More evidence required</strong><span>Keep one container clearly in view.</span>";
   } else if (codes.length > 1) {
     outcome.className = "outcome pending";
     outcome.innerHTML = "<strong>Check the scanned container</strong><span>More than one barcode was decoded. Reset and scan one physical container at a time.</span>";
@@ -143,7 +173,7 @@ function updateChecklist() {
 }
 
 function downloadInspectionReport() {
-  if (!evidence.frames && !evidence.barcodes.size) return;
+  if (!evidence.className && !evidence.barcodes.size) return;
   const timestamp = new Date().toISOString();
   const report = buildInspectionReport(evidence, modelName, timestamp);
   const blob = new Blob([`${JSON.stringify(report, null, 2)}\n`], {type: "application/json"});
@@ -204,7 +234,9 @@ function addBarcodeBox(frame, barcode, result) {
 
 function renderResultCards(result) {
   $("count").textContent = result.detections.length;
-  $("timing").textContent = `${result.inference_ms.toFixed(1)} ms`;
+  $("timing").textContent = result.frame_ms
+    ? `${Math.round(result.frame_ms)} ms/frame`
+    : `${result.inference_ms.toFixed(1)} ms model`;
   const list = $("detections");
   list.replaceChildren();
   result.detections.forEach((detection, index) => {
@@ -238,8 +270,8 @@ function renderLive(result) {
   renderResultCards(result);
 }
 
-async function sendFrame(blob) {
-  const response = await fetch("/api/detect", {
+async function sendFrame(blob, fast = false) {
+  const response = await fetch(fast ? "/api/detect?mode=live" : "/api/detect", {
     method: "POST", headers: {"Content-Type": blob.type || "image/jpeg"}, body: blob
   });
   const result = await response.json();
@@ -249,7 +281,8 @@ async function sendFrame(blob) {
 
 async function detectBlob(blob, title, preserveEvidence = false) {
   if (!blob) return;
-  if (!preserveEvidence) resetInspection("Running the detector…");
+  if (!preserveEvidence || evidence.mode === "single_image") resetInspection("Running the detector…");
+  evidence.mode = preserveEvidence ? "camera_session" : "single_image";
   setBusy(true);
   $("timing").textContent = "Processing";
   try {
@@ -258,7 +291,7 @@ async function detectBlob(blob, title, preserveEvidence = false) {
     accumulateEvidence(result);
     renderStatic(frame, result);
     $("message").textContent = result.detections.length
-      ? "Single frame inspected."
+      ? preserveEvidence ? "High-resolution frame added to this inspection." : "Single image inspected."
       : result.barcodes?.length
         ? "Barcode decoded; no bottle or can met the detector threshold. Keep this one container in view."
         : "No bottle or barcode was detected in this frame. Try a closer, steadier view.";
@@ -325,12 +358,15 @@ function frameBlob(fullResolution = false) {
 async function liveStep() {
   if (!liveScanning || requestInFlight) return;
   requestInFlight = true;
+  const started = performance.now();
   try {
     const blob = await frameBlob();
     if (!blob) return;
-    const result = await sendFrame(blob);
+    const result = await sendFrame(blob, true);
+    result.frame_ms = performance.now() - started;
     accumulateEvidence(result);
     renderLive(result);
+    $("live-status-text").textContent = `Scanning · ~${Math.round(1000 / (result.frame_ms + 40))} updates/s`;
     $("message").textContent = result.detections.length
       ? "Tracking one container. Rotate it slowly to collect new views."
       : result.barcodes?.length
@@ -343,13 +379,16 @@ async function liveStep() {
     stopLiveScan();
   } finally {
     requestInFlight = false;
-    if (liveScanning) liveTimer = setTimeout(liveStep, 180);
+    if (liveScanning) liveTimer = setTimeout(liveStep, 40);
   }
 }
 
 function toggleLiveScan() {
   if (liveScanning) { stopLiveScan(); return; }
-  if (!evidence.frames && !evidence.barcodes.size) resetInspection("Live scan started. Keep one container in view.");
+  if (evidence.mode === "single_image" || !evidence.frames && !evidence.barcodes.size) {
+    resetInspection("Live scan started. Keep one container in view.");
+  }
+  evidence.mode = "live";
   liveScanning = true;
   $("scan-button").textContent = "Pause live scan";
   $("live-dot").classList.add("ready");

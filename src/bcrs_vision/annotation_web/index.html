@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCRS Vision · Continue annotations</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top"><div><span class="brand">BCRS Vision</span><span class="tag">LOCAL ANNOTATION</span></div><span id="progress">Loading…</span></header>
+  <main>
+    <aside class="queue-panel">
+      <h1>Continue annotations</h1>
+      <p>Check the suggested box and container type. Nothing enters training just because it appears here.</p>
+      <label for="filter">Show</label>
+      <select id="filter"><option value="pending">To check</option><option value="all">All photos</option><option value="checked">Checked</option><option value="pilot_reviewed">Already in pilot</option><option value="skip">Skipped</option></select>
+      <div id="queue" class="queue"></div>
+    </aside>
+    <section class="editor-panel">
+      <div class="heading"><div><p class="eyebrow" id="group-name">SELECT A PHOTO</p><h2 id="filename">—</h2></div><span id="status" class="status">—</span></div>
+      <p id="hint" class="hint">Choose a photo on the left to begin.</p>
+      <div class="image-scroll"><div id="image-frame" class="image-frame"><img id="photo" alt="Selected beverage container"><div id="box" class="box" hidden></div><div id="draw-box" class="draw-box" hidden></div></div></div>
+      <div id="editor" class="editor" hidden>
+        <div class="form-row">
+          <label>Container type<select id="class-name"><option value="">Choose type</option><option value="plastic_bottle">Plastic bottle</option><option value="metal_can">Metal can</option></select></label>
+          <div class="box-actions"><span>Drag from one corner to the other, or click the first corner then the opposite corner.</span><button id="clear-box" type="button">Clear box</button></div>
+        </div>
+        <details><summary>Visible evidence (optional for this detector round)</summary><div id="attribute-fields" class="attributes"></div><p>Leave any uncertain property as “Not assessed”; do not guess what is on the hidden side.</p></details>
+        <label class="notes-label">Note for the team<textarea id="notes" rows="2" placeholder="Example: barcode sticker hides much of the can; bottom is cut off"></textarea></label>
+        <div class="actions"><button id="skip" class="secondary" type="button">Skip unusable photo</button><button id="save" class="primary" type="button">Save check &amp; next</button></div>
+        <p id="save-message" aria-live="polite"></p>
+      </div>
+      <p class="footnote">The 10 photos already used in the frozen pilot are shown as read-only references. Other C04 photos remain draft until physical-container and capture-session grouping is confirmed; checking them here does not start training.</p>
+    </section>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>

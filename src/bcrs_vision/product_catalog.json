@@ -1,0 +1,35 @@
+[
+  {
+    "barcode": "8888196176936",
+    "name": "Nat's Bee Honey Lemon",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/raw/C01/C01-S01/C01-001/6158777936631239572.jpg",
+      "data/raw/C01/C01-S01/C01-001/6158777936631239573.jpg"
+    ]
+  },
+  {
+    "barcode": "9336243003920",
+    "name": "Rokeby Protein Milk Smoothie Double Espresso",
+    "volume_ml": 425,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/raw/C01/C01-S01/C01-006/6158777936631239635.jpg",
+      "data/raw/C01/C01-S01/C01-006/6158777936631239637.jpg"
+    ]
+  },
+  {
+    "barcode": "9336243003951",
+    "name": "Rokeby Protein Milk Smoothie Dutch Chocolate",
+    "volume_ml": 425,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/raw/C01/C01-S01/C01-007/6158777936631239641.jpg",
+      "data/raw/C01/C01-S01/C01-007/6158777936631239643.jpg"
+    ]
+  }
+]

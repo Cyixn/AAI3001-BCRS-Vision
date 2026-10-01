@@ -10,16 +10,20 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-train = ["ultralytics==8.4.160"]
+train = ["ultralytics==8.4.160", "zxing-cpp==3.1.1"]
+review = ["Pillow>=10"]
 
 [project.scripts]
 bcrs-data = "bcrs_vision.data.cli:main"
 bcrs-demo = "bcrs_vision.demo:main"
 bcrs-train = "bcrs_vision.training:main"
 bcrs-detect-app = "bcrs_vision.detector_app:main"
+bcrs-annotate = "bcrs_vision.annotation_workbench:main"
+bcrs-mark-review = "bcrs_vision.mark_workbench:main"
+bcrs-mark-preview = "bcrs_vision.mark_preview:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-bcrs_vision = ["web/*", "detector_web/*"]
+bcrs_vision = ["web/*", "detector_web/*", "annotation_web/*", "mark_review_web/*", "mark_preview_web/*", "models/*.onnx", "models/*LICENSE.txt", "product_catalog.json"]

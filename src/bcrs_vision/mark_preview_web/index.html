@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCRS Deposit Mark · experimental preview</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <p class="eyebrow">EXPERIMENTAL MODEL TEST</p>
+    <h1>Try the BCRS mark detector</h1>
+    <p>This separate preview draws purple candidate boxes only. It does not change the scanner checklist or decide eligibility. A missed mark or a box on another logo is useful feedback.</p>
+    <div class="controls">
+      <button id="camera" type="button">Start camera</button>
+      <button id="stop" type="button" disabled>Stop camera</button>
+      <label class="upload">Choose a photo<input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden></label>
+      <button id="download" type="button" disabled>Save current frame</button>
+    </div>
+    <p id="status" role="status">Connecting to local model…</p>
+    <div id="frame" class="frame">
+      <video id="video" autoplay playsinline muted hidden></video>
+      <img id="photo" alt="Selected test photo" hidden>
+      <div id="overlay" class="overlay"></div>
+      <p id="placeholder">Start the camera or choose a photo.</p>
+    </div>
+    <p id="result">Show the whole container, then move the printed mark closer to the camera.</p>
+    <p class="note">Live frames are analysed only by the local server. Saving a frame downloads it to your computer so you can share a miss or false box later.</p>
+    <canvas id="canvas" hidden></canvas>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>

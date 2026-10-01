@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCRS Vision · Deposit Mark review</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header><strong>BCRS Vision · Deposit Mark review</strong><span id="progress">Loading…</span></header>
+  <main>
+    <aside>
+      <h1>Review mark photos</h1>
+      <p>Box each identifiable <b>10¢ SG RETURN</b> mark. The same physical item stays in one group.</p>
+      <label>Show <select id="filter"><option value="pending">To review or confirm</option><option value="all">All photos</option><option value="positive">Mark boxed</option><option value="negative">No mark visible</option><option value="skip">Skipped</option></select></label>
+      <div id="queue" class="queue"></div>
+    </aside>
+    <section class="editor">
+      <div class="meta"><div><small id="group"></small><h2 id="filename">Choose a photo</h2></div><span id="status"></span></div>
+      <p class="tip">Draw a tight box around each BCRS Deposit Mark, including the arrows and text. Drag, or click two opposite corners. Press Esc to cancel a corner.</p>
+      <div class="image-scroll"><div id="frame" class="frame"><img id="photo" alt="Photo under Deposit Mark review"><div id="overlay" class="overlay"></div></div></div>
+      <div class="actions"><button id="undo" type="button">Undo last box</button><button id="clear" type="button">Clear boxes</button><span id="box-count">0 boxes</span></div>
+      <label class="notes">Optional note for the team<textarea id="notes" rows="2" placeholder="Examples: several marks visible; glare hides the mark; shelf photo"></textarea></label>
+      <div class="actions"><button id="save-positive" class="primary" type="button">Confirm mark box & next</button><button id="save-negative" type="button">No identifiable mark & next</button><button id="skip" type="button">Skip unclear photo</button></div>
+      <p id="message" aria-live="polite"></p>
+      <p class="tip">“No identifiable mark” means none is visible in this photo. It does not prove the container lacks a mark. Saved reviews remain local and do not enter training automatically.</p>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
