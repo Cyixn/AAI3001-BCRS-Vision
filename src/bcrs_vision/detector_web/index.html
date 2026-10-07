@@ -13,12 +13,13 @@
   </header>
   <main class="shell">
     <section class="intro">
-      <p class="eyebrow">LIVE CAMERA → MULTI-VIEW EVIDENCE → CHECKLIST</p>
-      <h1>Rotate one container while the evidence builds.</h1>
-      <p>Run a continuous local scan, capture one frame, or upload a photograph. Keep one container in view; use Reset inspection before switching to another.</p>
+      <p class="eyebrow">LIVE BOTTLE AND BARCODE SCAN</p>
+      <h1>See what the camera can detect.</h1>
+      <p>Hold up one container and rotate it to show the barcode. The camera can suggest BCRS marks, but it cannot yet verify the mark, emptiness or damage automatically.</p>
       <div class="model-line"><span id="ready-dot" class="dot"></span><span id="model-status">Connecting to detector…</span></div>
     </section>
 
+    <label class="scan-mode" for="scan-mode">Scan view <select id="scan-mode"><option value="single">One container</option><option value="batch">Batch count</option></select></label>
     <section class="controls" aria-label="Image source">
       <label class="button primary" for="file-input">Choose an image</label>
       <input id="file-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
@@ -26,9 +27,10 @@
       <button id="scan-button" class="button primary" type="button" hidden>Start live scan</button>
       <button id="capture-button" class="button secondary" type="button" hidden>Capture high-resolution still</button>
       <button id="stop-camera-button" class="button quiet" type="button" hidden>Stop camera</button>
-      <button id="reset-button" class="button quiet" type="button">Reset inspection</button>
+      <button id="reset-button" class="button quiet" type="button" hidden>Start next container</button>
       <button id="report-button" class="button quiet" type="button" disabled>Save inspection report</button>
     </section>
+    <p id="session-note" class="session-note">The scan keeps evidence across camera frames. When you switch bottles, use <strong>Start next container</strong> to clear the previous bottle’s results. Choosing a new image starts a fresh scan automatically. The camera cannot verify a complete rotation.</p>
 
     <section id="camera-panel" class="camera-panel" hidden>
       <div id="camera-frame" class="camera-frame">
@@ -50,26 +52,25 @@
         </div>
       </div>
       <aside class="results-panel">
-        <div class="panel-head"><div><p class="eyebrow">INSPECTION</p><h2>Evidence checklist</h2></div><strong id="coverage">0 views</strong></div>
+        <div class="panel-head"><div><p class="eyebrow">AUTOMATIC FINDINGS</p><h2>Scan results</h2></div><strong id="coverage">0 views</strong></div>
         <p id="message" class="message">Detections will appear here.</p>
         <div id="checklist" class="checklist">
           <article class="criterion" data-criterion="container"><span class="criterion-icon">○</span><div><strong>Container tracked</strong><small>Waiting for a stable bottle or can</small></div></article>
-          <article class="criterion" data-criterion="views"><span class="criterion-icon">○</span><div><strong>Varying views captured</strong><small>Rotate the same container slowly</small></div></article>
-          <article class="criterion" data-criterion="barcode"><span class="criterion-icon">○</span><div><strong>Barcode readable</strong><small>Searching with the barcode reader</small></div></article>
-          <article class="criterion blocked" data-criterion="volume"><span class="criterion-icon">◇</span><div><strong>Volume from 150 ml to 3 L</strong><small>Show a barcode to check known photo-backed products</small></div></article>
-          <article class="criterion blocked" data-criterion="deposit"><span class="criterion-icon">◇</span><div><strong>BCRS Deposit Mark</strong><small>Experimental detector has not passed testing</small></div></article>
-          <article class="criterion blocked" data-criterion="empty"><span class="criterion-icon">◇</span><div><strong>Container empty</strong><small>Attribute model not trained yet</small></div></article>
-          <article class="criterion blocked" data-criterion="condition"><span class="criterion-icon">◇</span><div><strong>Uncrushed and intact</strong><small>Damage model not trained yet</small></div></article>
+          <article class="criterion" data-criterion="barcode"><span class="criterion-icon">○</span><div><strong>Barcode number read</strong><small>Searching with the barcode reader</small></div></article>
+          <article class="criterion" data-criterion="volume"><span class="criterion-icon">○</span><div><strong>Product volume: 150 ml to 3 L</strong><small>Only available automatically for known products</small></div></article>
+          <article id="mark-test-results" class="criterion" data-criterion="mark" hidden><span class="criterion-icon">○</span><div><strong>BCRS mark</strong><small id="mark-test-count">Waiting for a mark</small></div></article>
         </div>
-        <div id="outcome" class="outcome"><strong>More evidence required</strong><span>The app cannot assess refund readiness yet.</span></div>
+        <div id="batch-results" class="batch-results" hidden><strong id="batch-count">0 containers detected</strong><p id="batch-detail">Show the whole group to the camera.</p><small>Count view. A barcode or mark is readable only when its printed detail is clear.</small></div>
         <div class="subhead"><span>Current frame</span><span id="frame-quality">—</span></div>
         <div class="panel-head compact"><h3>Containers</h3><strong id="count">0</strong></div>
         <div id="detections" class="detections"></div>
       </aside>
     </section>
-    <p class="caution">Green or blue boxes show detected bottles or cans. An amber box appears only when a barcode is decoded, even if the bottle detector misses that frame. Known barcodes can supply a photo-checked printed volume, not official product registration. A high-resolution camera capture adds to the current inspection; missed frames no longer erase evidence. Reset before showing a different container. Save inspection report downloads evidence text only, not photos. The Deposit Mark model has not passed testing, so it does not draw boxes or determine refund eligibility.</p>
+    <details class="diagnostics"><summary>Mark model details</summary><p>The mark model can miss visible marks and mistake other logos for them. Purple boxes are suggestions and do not verify a BCRS mark.</p><label class="mark-test-switch"><input id="mark-test" type="checkbox" disabled> Show BCRS mark boxes</label></details>
+    <p class="caution">The scanner reports camera detections. Green or blue boxes are model guesses; solid amber means a barcode was decoded; dashed amber means bars were located and the number is still being read. Known product volumes come from team photos, not an official registry. The reverse vending machine makes the final decision.</p>
   </main>
   <script src="/inspection-report.js"></script>
+  <script src="/live-boxes.js"></script>
   <script src="/detector.js" defer></script>
 </body>
 </html>

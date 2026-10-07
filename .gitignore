@@ -28,6 +28,7 @@ data/processed/
 data/external/
 data/annotations/
 data/splits/
+data/demo-checkin-*/
 
 # Training artefacts and model files
 runs/

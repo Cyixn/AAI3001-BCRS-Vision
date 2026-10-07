@@ -6,7 +6,7 @@ import unittest
 from http.server import ThreadingHTTPServer
 from urllib.request import Request, urlopen
 
-from bcrs_vision.mark_preview import make_handler
+from bcrs_vision.mark_preview import make_handler, unrotate_box
 
 
 class FakePreview:
@@ -21,6 +21,11 @@ class FakePreview:
 
 
 class MarkPreviewTests(unittest.TestCase):
+    def test_rotated_boxes_map_back_to_camera_coordinates(self):
+        original = [100, 30, 200, 80]
+        self.assertEqual(unrotate_box([30, 440, 80, 540], 90, 640, 480), original)
+        self.assertEqual(unrotate_box([400, 100, 450, 200], 270, 640, 480), original)
+
     def test_health_page_and_mark_boxes(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(FakePreview()))
         thread = threading.Thread(target=server.serve_forever, daemon=True)

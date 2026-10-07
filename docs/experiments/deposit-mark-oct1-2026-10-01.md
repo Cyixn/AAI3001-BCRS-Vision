@@ -47,6 +47,26 @@ PYTHONPATH=src .venv/bin/python -m bcrs_vision.mark_preview \
   --weights runs/detect/deposit-mark-oct1-v3-960/weights/best.pt --port 8771
 ```
 
+The main scanner can also load the same checkpoint with `--mark-weights` and
+show a top purple candidate automatically. It now uses 1280-pixel model input;
+the separate preview remains at 960 pixels. On the 2026-10-07 Rokeby camera
+screenshot crop, 960 pixels showed no candidate at confidence 0.25, while
+1280 pixels found the visible mark at 0.339 confidence. On the ten newer
+reserved photos, this setting found 5/5 marks but added two extra boxes on
+positive photos; neither setting put a box on the five negative photos.
+These photos informed the input-size choice and are not a fresh independent
+test. Purple candidates remain unverified. The current checklist tick reports
+model detection only and does not establish refund eligibility.
+
+After the sideways 7 October Rokeby camera failure, the main scanner tries
+90- and 270-degree mark views only when the upright view has no candidate,
+using a 960-pixel rotated pass and mapping the box back to camera coordinates.
+The supplied sideways screenshot then returned a mark candidate at 0.809
+confidence. On the same ten newer reserved photos used above, this fallback
+left the count at 5/5 positive photos with a box and 0/5 negative photos with
+a box. That small, already-inspected set is a regression check, not proof of
+general live-camera accuracy; rotated fallback can be slower on no-mark frames.
+
 The next evidence to collect is a small live trial of distinct physical
 products, particularly small marks, gold or low-contrast print, and
 recycling/halal/brand logos that resemble the mark. Save a frame whenever

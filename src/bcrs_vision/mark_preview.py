@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import math
 import threading
 import time
 from http import HTTPStatus
@@ -15,8 +16,31 @@ from pathlib import Path
 from PIL import Image, UnidentifiedImageError
 
 
+def unrotate_box(box: list[float], angle: int, width: int, height: int) -> list[float]:
+    """Map a box on a PIL-rotated image back to the original frame."""
+    x1, y1, x2, y2 = box
+    if angle == 90:
+        return [width - y2, x1, width - y1, x2]
+    if angle == 270:
+        return [y1, height - x2, y2, height - x1]
+    if angle == 0:
+        return box
+    if angle in (45, 315):
+        radians = math.radians(angle)
+        cosine, sine = math.cos(radians), math.sin(radians)
+        rotated_width, rotated_height = Image.new("1", (width, height)).rotate(angle, expand=True).size
+        corners = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
+        mapped = [(width / 2 + cosine * (x - rotated_width / 2) - sine * (y - rotated_height / 2),
+                   height / 2 + sine * (x - rotated_width / 2) + cosine * (y - rotated_height / 2))
+                  for x, y in corners]
+        return [max(0, min(x for x, _ in mapped)), max(0, min(y for _, y in mapped)),
+                min(width, max(x for x, _ in mapped)), min(height, max(y for _, y in mapped))]
+    raise ValueError(f"Unsupported rotation: {angle}")
+
+
 class MarkPreview:
-    def __init__(self, weights: Path, confidence: float = 0.25):
+    def __init__(self, weights: Path, confidence: float = 0.25, input_size: int = 960,
+                 rotated_fallback: bool = False):
         if not weights.is_file():
             raise FileNotFoundError(weights)
         if not 0 < confidence <= 1:
@@ -25,6 +49,8 @@ class MarkPreview:
 
         self.model = YOLO(str(weights.resolve()))
         self.confidence = confidence
+        self.input_size = input_size
+        self.rotated_fallback = rotated_fallback
         self.name = weights.name
         self.lock = threading.Lock()
 
@@ -40,13 +66,27 @@ class MarkPreview:
             raise ValueError("Image dimensions are outside the supported range")
         started = time.perf_counter()
         with self.lock:
-            result = self.model.predict(image, imgsz=960, conf=self.confidence,
+            result = self.model.predict(image, imgsz=self.input_size, conf=self.confidence,
                                         device="cpu", verbose=False)[0]
+            marks = [{"bbox_xyxy": [round(float(x), 1) for x in box.xyxy[0].tolist()],
+                      "confidence": round(float(box.conf.item()), 4)}
+                     for box in result.boxes]
+            if not marks and self.rotated_fallback:
+                for angle in (90, 270):
+                    rotated = self.model.predict(
+                        image.rotate(angle, expand=True), imgsz=960,
+                        conf=max(self.confidence, 0.4), device="cpu", verbose=False,
+                    )[0]
+                    for box in rotated.boxes:
+                        mapped = unrotate_box(
+                            [float(x) for x in box.xyxy[0].tolist()], angle, width, height,
+                        )
+                        marks.append({"bbox_xyxy": [round(x, 1) for x in mapped],
+                                      "confidence": round(float(box.conf.item()), 4)})
+                marks.sort(key=lambda item: item["confidence"], reverse=True)
         return {"width": width, "height": height,
                 "inference_ms": round(1000 * (time.perf_counter() - started), 1),
-                "marks": [{"bbox_xyxy": [round(float(x), 1) for x in box.xyxy[0].tolist()],
-                           "confidence": round(float(box.conf.item()), 4)}
-                          for box in result.boxes]}
+                "marks": marks}
 
 
 def make_handler(preview: MarkPreview) -> type[BaseHTTPRequestHandler]:

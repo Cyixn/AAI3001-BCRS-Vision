@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import math
 import threading
 import time
 from http import HTTPStatus
@@ -12,9 +13,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 from typing import Any, Protocol, Sequence
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote
 
 from bcrs_vision.product_catalog import load_product_catalog, match_barcodes
+from bcrs_vision.mark_preview import MarkPreview, unrotate_box
 
 
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
@@ -24,17 +26,20 @@ DEFAULT_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 class Detector(Protocol):
     model_name: str
 
-    def predict(self, image_bytes: bytes, *, fast: bool = False) -> dict[str, Any]: ...
+    def predict(self, image_bytes: bytes, *, fast: bool = False, bulk: bool = False) -> dict[str, Any]: ...
 
 
 class UltralyticsDetector:
     """One loaded Ultralytics model shared by local HTTP requests."""
 
-    def __init__(self, weights: Path, *, device: str = "0", confidence: float = 0.25):
+    def __init__(self, weights: Path, *, device: str = "0", confidence: float = 0.10,
+                 display_confidence: float = 0.10):
         if not weights.is_file():
             raise FileNotFoundError(f"Detector weights not found: {weights}")
         if not 0 < confidence <= 1:
             raise ValueError("confidence must be greater than 0 and at most 1")
+        if not 0 < display_confidence <= 1:
+            raise ValueError("display_confidence must be greater than 0 and at most 1")
         try:
             from ultralytics import YOLO
         except ImportError as exc:  # pragma: no cover - optional dependency
@@ -54,10 +59,11 @@ class UltralyticsDetector:
         )
         self._device = device
         self._confidence = confidence
+        self._display_confidence = display_confidence
         self._lock = threading.Lock()
         self.model_name = weights.name
 
-    def predict(self, image_bytes: bytes, *, fast: bool = False) -> dict[str, Any]:
+    def predict(self, image_bytes: bytes, *, fast: bool = False, bulk: bool = False) -> dict[str, Any]:
         try:
             from PIL import Image, UnidentifiedImageError
         except ImportError as exc:  # pragma: no cover - supplied by training extra
@@ -80,18 +86,91 @@ class UltralyticsDetector:
 
         started = time.perf_counter()
         with self._lock:
+            faces = _detect_faces(image, self._face_detector)
             result = self._model.predict(
                 source=image,
                 conf=self._confidence,
                 device=self._device,
                 verbose=False,
             )[0]
+            predictions = [(box, 0, (0, 0), (width, height)) for box in result.boxes]
+            upright_candidates = [
+                {"bbox_xyxy": [float(value) for value in box.xyxy[0].tolist()]}
+                for box in result.boxes
+            ]
+            needs_rotated_view = _needs_rotated_view(
+                upright_candidates, faces, frame_analysis["barcodes"],
+            )
+            barcode_crop = _barcode_refinement_crop(
+                frame_analysis.get("barcode_regions", []), faces, width, height,
+            ) if needs_rotated_view and not bulk else None
+            if needs_rotated_view and barcode_crop is None:
+                for angle in (90, 270):
+                    rotated = self._model.predict(
+                        source=image.rotate(angle, expand=True),
+                        conf=max(0.07, self._confidence * 0.7),
+                        device=self._device, verbose=False,
+                    )[0]
+                    predictions.extend((box, angle, (0, 0), (width, height)) for box in rotated.boxes)
+            refinement = None if bulk else barcode_crop or _select_refinement_crop(
+                result.boxes, faces, width, height,
+            )
+            if bulk:
+                for tile in _container_tiles(width, height):
+                    crop_image = image.crop(tile)
+                    tiled = self._model.predict(source=crop_image, conf=self._confidence,
+                                                device=self._device, verbose=False)[0]
+                    predictions.extend((box, 0, tile[:2], crop_image.size) for box in tiled.boxes
+                                       if _complete_tile_box(box.xyxy[0].tolist(), tile, width, height))
+            if refinement is not None:
+                left, top, right, bottom = refinement
+                crop_image = image.crop(refinement)
+                refined = self._model.predict(
+                    source=crop_image, conf=self._confidence,
+                    device=self._device, verbose=False,
+                )[0]
+                refined_predictions = [(box, 0) for box in refined.boxes]
+                if barcode_crop and not refined_predictions:
+                    for angle in (90, 270):
+                        rotated = self._model.predict(
+                            source=crop_image.rotate(angle, expand=True), conf=self._confidence,
+                            device=self._device, verbose=False,
+                        )[0]
+                        refined_predictions.extend((box, angle) for box in rotated.boxes)
+                source_box = ([float(value) for value in max(
+                    result.boxes, key=lambda box: float(box.conf.item()),
+                ).xyxy[0].tolist()] if result.boxes else list(refinement))
+                for box, angle in refined_predictions:
+                    rx1, ry1, rx2, ry2 = unrotate_box(
+                        [float(value) for value in box.xyxy[0].tolist()], angle,
+                        crop_image.width, crop_image.height,
+                    )
+                    center = ((rx1 + rx2) / 2 + left, (ry1 + ry2) / 2 + top)
+                    margin = 0.1 * max(1, source_box[2] - source_box[0])
+                    related = (source_box[0] - margin <= center[0] <= source_box[2] + margin and
+                               source_box[1] - margin <= center[1] <= source_box[3] + margin)
+                    face_side = any(
+                        source_box[0] <= (fx1 + fx2) / 2 <= source_box[2] and
+                        (center[0] > fx2 and left > (fx1 + fx2) / 2 or
+                         center[0] < fx1 and right < (fx1 + fx2) / 2)
+                        for fx1, _, fx2, _ in faces
+                    )
+                    barcode_related = barcode_crop and any(
+                        rx1 + left <= (p["bbox_xyxy"][0] + p["bbox_xyxy"][2]) / 2 <= rx2 + left and
+                        ry1 + top <= (p["bbox_xyxy"][1] + p["bbox_xyxy"][3]) / 2 <= ry2 + top
+                        for p in frame_analysis.get("barcode_regions", [])
+                    )
+                    if related or face_side or barcode_related:
+                        predictions.append((box, angle, (left, top), crop_image.size))
         elapsed_ms = (time.perf_counter() - started) * 1000
         names = result.names
         detections: list[dict[str, Any]] = []
-        for box in result.boxes:
+        for box, angle, offset, source_size in predictions:
             class_id = int(box.cls.item())
-            coordinates = [round(float(value), 2) for value in box.xyxy[0].tolist()]
+            coordinates = [float(value) for value in box.xyxy[0].tolist()]
+            coordinates = unrotate_box(coordinates, angle, *source_size)
+            coordinates = [round(value + offset[index % 2], 2)
+                           for index, value in enumerate(coordinates)]
             x1, y1, x2, y2 = coordinates
             crop = image.crop(
                 (
@@ -111,11 +190,19 @@ class UltralyticsDetector:
                 }
             )
         detections.sort(key=lambda item: item["confidence"], reverse=True)
-        displayed = _barcode_matched_detections(detections, frame_analysis["barcodes"])
-        if displayed and any(not _encloses_barcode(item, frame_analysis["barcodes"]) for item in displayed):
-            with self._lock:
-                faces = _detect_faces(image, self._face_detector)
-            displayed = _exclude_face_boxes(displayed, faces, frame_analysis["barcodes"])
+        visible = _exclude_face_boxes(detections, faces, frame_analysis["barcodes"])
+        visible = _prefer_face_free_container(visible, faces, frame_analysis["barcodes"])
+        displayed = _deduplicate_container_boxes(
+            visible, threshold=0.5 if bulk else 0.3 if needs_rotated_view or refinement else 0.5,
+            prefer_compact=not bulk and (needs_rotated_view or refinement is not None),
+        )
+        if not bulk:
+            displayed = _barcode_matched_detections(displayed, frame_analysis["barcodes"])
+        # Low-score proposals can guide refinement, but are not presented as
+        # confidently found objects. This trades recall for fewer false boxes.
+        display_floor = max(0.30, self._display_confidence) if bulk else self._display_confidence
+        displayed = [item for item in displayed if item["confidence"] >= display_floor]
+
         return {
             "width": width,
             "height": height,
@@ -124,6 +211,129 @@ class UltralyticsDetector:
             "inference_ms": round(elapsed_ms, 1),
             **frame_analysis,
         }
+
+
+def _complete_tile_box(box: list[float], tile: tuple[int, int, int, int],
+                       width: int, height: int) -> bool:
+    """Reject a crop-truncated item so two tile fragments are not counted twice."""
+    left, top, right, bottom = tile
+    x1, y1, x2, y2 = box
+    margin = 4
+    return not (left > 0 and x1 < margin or top > 0 and y1 < margin or
+                right < width and x2 > right - left - margin or
+                bottom < height and y2 > bottom - top - margin)
+
+
+def _container_tiles(width: int, height: int) -> list[tuple[int, int, int, int]]:
+    """Overlapping square views preserve detail in wide batch scenes."""
+    side = min(width, height)
+    if max(width, height) <= side * 1.1:
+        return []
+    extent = max(width, height) - side
+    starts = sorted({0, extent // 2, extent})
+    return [(x, 0, x + side, height) for x in starts] if width > height else [
+        (0, y, width, y + side) for y in starts]
+
+
+def _barcode_refinement_crop(
+    regions: list[dict[str, Any]], faces: list[list[float]], width: int, height: int,
+) -> tuple[int, int, int, int] | None:
+    """Use located bars to choose a bottle search region when the model misses."""
+    if not regions:
+        return None
+    x1, _, x2, _ = regions[0]["bbox_xyxy"]
+    center = (x1 + x2) / 2
+    for fx1, _, fx2, _ in faces:
+        if center > fx2:
+            return (max(0, int(fx2 - 0.08 * width)), 0, width, height)
+        if center < fx1:
+            return (0, 0, min(width, int(fx1 + 0.08 * width)), height)
+    crop_width = 0.6 * width
+    left = max(0, min(width - crop_width, center - crop_width / 2))
+    return (int(left), 0, int(left + crop_width), height)
+
+
+def _select_refinement_crop(
+    boxes: Sequence[Any], faces: list[list[float]], width: int, height: int,
+) -> tuple[int, int, int, int] | None:
+    """Give one weak container proposal a closer look without changing the raw score."""
+    if not boxes:
+        return None
+    lead = max(boxes, key=lambda box: float(box.conf.item()))
+    if float(lead.conf.item()) >= 0.5:
+        return None
+    x1, y1, x2, y2 = [float(value) for value in lead.xyxy[0].tolist()]
+    box_width = x2 - x1
+    if box_width <= 0:
+        return None
+    for fx1, fy1, fx2, fy2 in faces:
+        face_area = max(1, (fx2 - fx1) * (fy2 - fy1))
+        overlap = max(0, min(x2, fx2) - max(x1, fx1)) * max(
+            0, min(y2, fy2) - max(y1, fy1),
+        )
+        face_center = (fx1 + fx2) / 2
+        if x1 <= face_center <= x2 and overlap / face_area >= 0.7:
+            right_space = x2 - fx2
+            left_space = fx1 - x1
+            if max(right_space, left_space) < 0.18 * width:
+                return None
+            if right_space >= left_space and width - fx2 >= 0.25 * width:
+                left = max(0, int(fx2 - 0.08 * width))
+                return (left, 0, width, height)
+            if fx1 >= 0.25 * width:
+                right = min(width, int(fx1 + 0.08 * width))
+                return (0, 0, right, height)
+    crop_width = min(width * 0.72, max(width * 0.35, box_width * 1.9))
+    if crop_width >= width * 0.9:
+        return None
+    center = (x1 + x2) / 2
+    left = max(0, min(width - crop_width, center - crop_width / 2))
+    return (int(left), 0, int(left + crop_width), height)
+
+
+def _needs_rotated_view(
+    upright: list[dict[str, Any]], faces: list[list[float]],
+    barcodes: list[dict[str, Any]],
+) -> bool:
+    if not upright:
+        return True
+    if any(
+        item["bbox_xyxy"][2] - item["bbox_xyxy"][0] >
+        1.2 * (item["bbox_xyxy"][3] - item["bbox_xyxy"][1])
+        for item in upright
+    ):
+        return True
+    return not _exclude_face_boxes(upright, faces, barcodes)
+
+
+def _deduplicate_container_boxes(
+    detections: list[dict[str, Any]], threshold: float = 0.5,
+    prefer_compact: bool = False,
+) -> list[dict[str, Any]]:
+    """Keep one class prediction when two boxes outline essentially one item."""
+    kept: list[dict[str, Any]] = []
+    def rank(item: dict[str, Any]) -> float:
+        x1, y1, x2, y2 = item["bbox_xyxy"]
+        area = max(1, (x2 - x1) * (y2 - y1))
+        return item["confidence"] / math.sqrt(area) if prefer_compact else item["confidence"]
+
+    for detection in sorted(detections, key=rank, reverse=True):
+        left, top, right, bottom = detection["bbox_xyxy"]
+        area = max(0, right - left) * max(0, bottom - top)
+        duplicate = False
+        for prior in kept:
+            pleft, ptop, pright, pbottom = prior["bbox_xyxy"]
+            other_area = max(0, pright - pleft) * max(0, pbottom - ptop)
+            overlap = max(0, min(right, pright) - max(left, pleft)) * max(
+                0, min(bottom, pbottom) - max(top, ptop)
+            )
+            if (overlap / max(1, area + other_area - overlap) >= threshold or
+                    prefer_compact and overlap / max(1, min(area, other_area)) >= 0.85):
+                duplicate = True
+                break
+        if not duplicate:
+            kept.append(detection)
+    return sorted(kept, key=lambda item: item["confidence"], reverse=True)
 
 
 def _barcode_matched_detections(
@@ -187,7 +397,7 @@ def _exclude_face_boxes(
     detections: list[dict[str, Any]], faces: list[list[float]],
     barcodes: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Drop a supposed container that largely consists of a detected face."""
+    """Drop a face-centred container guess, including a head-and-torso box."""
     kept = []
     for detection in detections:
         if _encloses_barcode(detection, barcodes):
@@ -201,12 +411,55 @@ def _exclude_face_boxes(
             overlap = max(0, min(right, fx2) - max(left, fx1)) * max(
                 0, min(bottom, fy2) - max(top, fy1)
             )
-            if area and face_area and overlap / face_area >= 0.8 and overlap / area >= 0.25:
+            face_center = ((fx1 + fx2) / 2, (fy1 + fy2) / 2)
+            face_is_inside = left <= face_center[0] <= right and top <= face_center[1] <= bottom
+            horizontal_container = (right - left) > 2.2 * (bottom - top)
+            face_dominates_horizontal_box = overlap / max(1, area) >= 0.22
+            candidate_center_in_face = (fx1 <= (left + right) / 2 <= fx2 and
+                                        fy1 <= (top + bottom) / 2 <= fy2)
+            if (area and face_area and overlap / area >= 0.4 and candidate_center_in_face):
+                face_dominates = True
+                break
+            if (area and face_area and face_is_inside and
+                    overlap / face_area >= 0.7 and overlap / area >= 0.06 and
+                    (not horizontal_container or face_dominates_horizontal_box)):
                 face_dominates = True
                 break
         if not face_dominates:
             kept.append(detection)
     return kept
+
+
+def _prefer_face_free_container(
+    detections: list[dict[str, Any]], faces: list[list[float]],
+    barcodes: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """When a separate bottle is visible, omit a wide guess that also encloses a face.
+
+    A horizontal bottle can genuinely cross a face, so the face overlap alone
+    is insufficient. This rule requires a second, face-free container proposal.
+    """
+    if len(detections) < 2 or not faces:
+        return detections
+
+    def face_contaminated(item: dict[str, Any]) -> bool:
+        x1, y1, x2, y2 = item["bbox_xyxy"]
+        area = max(1, (x2 - x1) * (y2 - y1))
+        for fx1, fy1, fx2, fy2 in faces:
+            overlap = max(0, min(x2, fx2) - max(x1, fx1)) * max(
+                0, min(y2, fy2) - max(y1, fy1),
+            )
+            face_center = ((fx1 + fx2) / 2, (fy1 + fy2) / 2)
+            if (x1 <= face_center[0] <= x2 and y1 <= face_center[1] <= y2
+                    and overlap / area >= 0.12):
+                return True
+        return False
+
+    face_free = [item for item in detections if not face_contaminated(item)]
+    if not face_free:
+        return detections
+    return [item for item in detections if not face_contaminated(item)
+            or _encloses_barcode(item, barcodes)]
 
 
 def _average_hash(image: Any) -> str:
@@ -221,7 +474,7 @@ def _average_hash(image: Any) -> str:
     return f"{int(bits, 2):016x}"
 
 
-def _decode_zxing(image: Any) -> list[dict[str, Any]]:
+def _decode_zxing(image: Any, *, binarizer: Any = None) -> list[dict[str, Any]]:
     """Decode conventional 1-D codes, preserving image-space bounds."""
     try:
         import zxingcpp
@@ -230,7 +483,8 @@ def _decode_zxing(image: Any) -> list[dict[str, Any]]:
 
     accepted = {"EAN_13", "EAN_8", "UPC_A", "UPC_E", "CODE_128", "CODE_39", "ITF"}
     found: list[dict[str, Any]] = []
-    for item in zxingcpp.read_barcodes(image):
+    options = {"binarizer": binarizer, "try_downscale": False} if binarizer is not None else {}
+    for item in zxingcpp.read_barcodes(image, **options):
         kind = str(item.format).upper().replace("-", "_").replace(" ", "_")
         if not item.valid or not item.text or kind not in accepted:
             continue
@@ -256,6 +510,91 @@ def _expand_scan_strip(box: list[float], width: int, height: int) -> list[float]
         return [max(0, x1 - 0.1 * box_width), max(0, y1 - pad),
                 min(width, x2 + 0.1 * box_width), min(height, y2 + pad)]
     return box
+
+
+def _barcode_regions(image: Any) -> list[Any]:
+    """Locate bar patterns even when their number cannot yet be decoded."""
+    import cv2
+    import numpy as np
+    try:
+        locator = cv2.barcode_BarcodeDetector()
+        if not hasattr(locator, "detect"):
+            return []
+        pixels = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
+        # The locator is scale-sensitive. Half-size keeps fine label text from
+        # competing with the coherent stripe pattern of an upright barcode.
+        for scale in (0.5, 1.0):
+            view = cv2.resize(pixels, None, fx=scale, fy=scale) if scale != 1 else pixels
+            found, polygons = locator.detect(view)
+            if found and polygons is not None:
+                return [polygon / scale for polygon in polygons[:3]]
+        return []
+    except cv2.error:
+        return []
+
+
+def _region_box(polygon: Any) -> list[float]:
+    return [float(polygon[:, 0].min()), float(polygon[:, 1].min()),
+            float(polygon[:, 0].max()), float(polygon[:, 1].max())]
+
+
+def _barcode_detail(image: Any, region: list[float] | None = None) -> dict[str, Any]:
+    """Decode native camera pixels, then straighten and enlarge located bars.
+
+    This runs in the independent detail request, not the live model loop.
+    A located region alone never supplies a number or a product match.
+    """
+    import cv2
+    import numpy as np
+    from PIL import Image, ImageEnhance, ImageOps
+    barcodes = _decode_zxing(image)
+    polygons = [] if barcodes else _barcode_regions(image)
+    crops = list(polygons)
+    if not barcodes and region is not None:
+        # A bar region found in the smaller detector frame can be missed by
+        # OpenCV at native resolution. Retry those same pixels without making
+        # a region hint into a decoded number.
+        x1, y1, x2, y2 = region
+        crops.append(np.float32([[x1, y1], [x2, y1], [x2, y2], [x1, y2]]))
+    for polygon in crops:
+        center = polygon.mean(axis=0)
+        padded = ((polygon - center) * 1.25 + center).astype("float32")
+        width = max(16, round(float(np.linalg.norm(padded[1] - padded[0]))))
+        height = max(16, round(float(np.linalg.norm(padded[2] - padded[1]))))
+        target = np.float32([[0, 0], [width - 1, 0],
+                             [width - 1, height - 1], [0, height - 1]])
+        transform = cv2.getPerspectiveTransform(padded, target)
+        pixels = cv2.warpPerspective(np.asarray(image), transform, (width, height),
+                                    borderValue=(255, 255, 255))
+        crop = Image.fromarray(pixels).convert("L")
+        scale = min(4, max(1, 500 / max(width, height)))
+        crop = crop.resize((round(width * scale), round(height * scale)), Image.Resampling.BICUBIC)
+        # White margin supports guard bars near a crop edge. Retry thresholding
+        # locally so small sideways codes do not depend on whole-frame texture.
+        crop = ImageOps.expand(crop, border=max(12, round(0.12 * max(crop.size))), fill=255)
+        decoded = []
+        for view in (crop, ImageEnhance.Contrast(crop).enhance(1.8)):
+            decoded = _decode_zxing(view)
+            if decoded:
+                break
+        if not decoded:
+            try:
+                import zxingcpp
+                for binarizer in (zxingcpp.Binarizer.GlobalHistogram, zxingcpp.Binarizer.FixedThreshold):
+                    decoded = _decode_zxing(crop, binarizer=binarizer)
+                    if decoded:
+                        break
+            except ImportError:
+                pass
+        for item in decoded:
+            item["bbox_xyxy"] = _region_box(polygon)
+        barcodes.extend(decoded)
+        if barcodes:
+            break
+    for item in barcodes:
+        item["bbox_xyxy"] = _expand_scan_strip(item["bbox_xyxy"], image.width, image.height)
+    return {"barcodes": barcodes,
+            "barcode_regions": [{"bbox_xyxy": _region_box(p)} for p in polygons] if not barcodes else []}
 
 
 def _analyse_frame(image: Any, *, fast: bool = False) -> dict[str, Any]:
@@ -335,12 +674,15 @@ def _analyse_frame(image: Any, *, fast: bool = False) -> dict[str, Any]:
             "reasons": reasons,
         },
         "barcodes": barcodes,
+        "barcode_regions": [{"bbox_xyxy": _region_box(p)} for p in _barcode_regions(image)]
+        if not barcodes else [],
     }
 
 
 def make_handler(
     detector: Detector, *, max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
     product_catalog: dict[str, dict[str, Any]] | None = None,
+    mark_preview: MarkPreview | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     product_catalog = product_catalog or {}
     web = files("bcrs_vision").joinpath("detector_web")
@@ -349,6 +691,7 @@ def make_handler(
         "/detector.css": ("detector.css", "text/css; charset=utf-8"),
         "/detector.js": ("detector.js", "text/javascript; charset=utf-8"),
         "/inspection-report.js": ("inspection-report.js", "text/javascript; charset=utf-8"),
+        "/live-boxes.js": ("live-boxes.js", "text/javascript; charset=utf-8"),
     }
 
     class Handler(BaseHTTPRequestHandler):
@@ -357,7 +700,9 @@ def make_handler(
             if route == "/api/health":
                 self._send_json(
                     HTTPStatus.OK,
-                    {"status": "ready", "model": detector.model_name, "catalog_products": len(product_catalog)},
+                    {"status": "ready", "model": detector.model_name,
+                     "catalog_products": len(product_catalog),
+                     "experimental_mark_available": mark_preview is not None},
                 )
                 return
             if route in assets:
@@ -368,7 +713,7 @@ def make_handler(
 
         def do_POST(self) -> None:
             route = unquote(self.path.split("?", 1)[0])
-            if route != "/api/detect":
+            if route not in {"/api/detect", "/api/mark-preview", "/api/barcode"}:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             try:
@@ -380,8 +725,47 @@ def make_handler(
                     raise ValueError("The image upload is empty")
                 if length > max_upload_bytes:
                     raise ValueError("The image exceeds the 20 MB upload limit")
-                fast = self.path.partition("?")[2] == "mode=live"
-                result = detector.predict(self.rfile.read(length), fast=fast)
+                options = parse_qs(self.path.partition("?")[2])
+                fast = options.get("mode") == ["live"]
+                test_mark = options.get("mark_test") == ["1"]
+                if (test_mark or route == "/api/mark-preview") and mark_preview is None:
+                    raise ValueError("Experimental mark model is not loaded")
+                image_bytes = self.rfile.read(length)
+                if route == "/api/barcode":
+                    from PIL import Image, UnidentifiedImageError
+                    try:
+                        with Image.open(io.BytesIO(image_bytes)) as source:
+                            source.load()
+                            image = source.convert("RGB")
+                    except (UnidentifiedImageError, OSError, ValueError) as exc:
+                        raise ValueError("The uploaded file is not a readable image") from exc
+                    if image.width < 16 or image.height < 16 or image.width * image.height > 50_000_000:
+                        raise ValueError("Image dimensions are outside the supported range")
+                    region = None
+                    if "region" in options:
+                        values = [float(value) for value in options["region"][0].split(",")]
+                        if (len(values) != 4 or not all(0 <= value <= 1 for value in values)
+                                or values[2] <= values[0] or values[3] <= values[1]):
+                            raise ValueError("Barcode region must be four ordered coordinates from 0 to 1")
+                        region = [value * (image.width if index % 2 == 0 else image.height)
+                                  for index, value in enumerate(values)]
+                    result = {"width": image.width, "height": image.height,
+                              **_barcode_detail(image, region)}
+                    result["product_matches"] = match_barcodes(result["barcodes"], product_catalog)
+                    self._send_json(HTTPStatus.OK, result)
+                    return
+                if route == "/api/mark-preview":
+                    self._send_json(HTTPStatus.OK, mark_preview.predict(image_bytes))
+                    return
+                bulk = options.get("batch") == ["1"]
+                result = (detector.predict(image_bytes, fast=fast, bulk=True) if bulk
+                          else detector.predict(image_bytes, fast=fast))
+                if test_mark:
+                    try:
+                        result["mark_candidates"] = mark_preview.predict(image_bytes)["marks"]
+                    except Exception:
+                        result["mark_candidates"] = []
+                        result["mark_error"] = "Experimental mark inference failed"
                 result["product_matches"] = match_barcodes(result.get("barcodes", []), product_catalog)
                 self._send_json(HTTPStatus.OK, result)
             except (ValueError, json.JSONDecodeError) as exc:
@@ -416,16 +800,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--device", default="0", help="GPU index such as 0, or cpu")
-    parser.add_argument("--confidence", type=float, default=0.25)
+    parser.add_argument("--confidence", type=float, default=0.10)
+    parser.add_argument("--display-confidence", type=float, default=0.10,
+                        help="Minimum displayed single-container score; batch count uses at least 0.30")
     parser.add_argument("--port", type=int, default=8768)
     parser.add_argument("--product-catalog", type=Path, help="Optional photo-checked product-volume JSON catalog")
+    parser.add_argument("--mark-weights", type=Path, help="Optional experimental mark boxes; never affects checklist")
     args = parser.parse_args(argv)
     detector = UltralyticsDetector(
         args.weights,
         device=args.device,
         confidence=args.confidence,
+        display_confidence=args.display_confidence,
     )
-    handler = make_handler(detector, product_catalog=load_product_catalog(args.product_catalog))
+    preview = MarkPreview(args.mark_weights, input_size=1280, rotated_fallback=True) if args.mark_weights else None
+    handler = make_handler(detector, product_catalog=load_product_catalog(args.product_catalog),
+                           mark_preview=preview)
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
         print(f"Detector app: http://127.0.0.1:{server.server_port}", flush=True)
         try:
