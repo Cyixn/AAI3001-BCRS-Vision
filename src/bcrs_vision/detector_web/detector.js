@@ -170,6 +170,35 @@ function setCriterion(name, state, detail) {
   if (state) item.classList.add(state);
   item.querySelector(".criterion-icon").textContent = state === "pass" ? "✓" : state === "fail" ? "×" : state === "progress" ? "◔" : "○";
   item.querySelector("small").textContent = detail;
+  updateSummary();
+}
+
+// Neutral summary of the visible checks. It counts evidence only and never
+// states eligibility: the reverse vending machine makes that decision.
+function updateSummary() {
+  const rows = [...document.querySelectorAll("[data-criterion]")].filter((row) => !row.hidden);
+  const stateOf = (row) => ["pass", "fail", "progress"].find((name) => row.classList.contains(name)) || "";
+  const passed = rows.filter((row) => stateOf(row) === "pass").length;
+  const failed = rows.filter((row) => stateOf(row) === "fail").length;
+  const title = evidence.images || evidence.frames
+    ? `${passed} of ${rows.length} camera checks passed${failed ? `, ${failed} failed` : ""}`
+    : "No checks yet";
+  $("summary-title").textContent = title;
+  $("summary-meter").ariaLabel = title;
+  document.querySelectorAll("[data-meter]").forEach((bar) => {
+    const row = document.querySelector(`[data-criterion="${bar.dataset.meter}"]`);
+    bar.hidden = !row || row.hidden;
+    bar.className = row ? stateOf(row) : "";
+  });
+}
+
+function syncModeNav() {
+  const mode = $("scan-mode").value;
+  document.querySelectorAll("[data-mode]").forEach((button) => {
+    if (button.dataset.mode === mode) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  $("screen-title").textContent = mode === "batch" ? "Count a batch" : "Check one container";
 }
 
 function updateChecklist() {
@@ -692,6 +721,7 @@ async function checkHealth() {
     if (!health.experimental_mark_available) {
       $("mark-test").title = "Start the scanner with --mark-weights to test candidate boxes";
     }
+    updateSummary();
   } catch {
     $("model-status").textContent = "Detector unavailable";
   }
@@ -705,10 +735,16 @@ $("file-input").addEventListener("change", (event) => {
 $("scan-mode").addEventListener("change", () => {
   stopLiveScan();
   resetInspection(batchMode() ? "Show the group, then start scanning to count containers." : "Ready to scan one container.");
+  syncModeNav();
   $("session-note").textContent = batchMode()
-    ? "Batch count shows all current container detections. Use One container for a barcode number and product volume."
-    : "The scan keeps evidence across frames. Use Start next container when you switch bottles. A decoded barcode number is needed for the product volume.";
+    ? "Show the whole group to the camera. Batch count shows the containers in view; switch to One container for a barcode number and product volume."
+    : "Hold one can or bottle up to the camera and turn it slowly so the barcode faces you. Use Start next container when you switch to another one.";
 });
+document.querySelectorAll("[data-mode]").forEach((button) => button.addEventListener("click", () => {
+  if ($("scan-mode").value === button.dataset.mode) return;
+  $("scan-mode").value = button.dataset.mode;
+  $("scan-mode").dispatchEvent(new Event("change"));
+}));
 $("camera-button").addEventListener("click", startCamera);
 $("scan-button").addEventListener("click", toggleLiveScan);
 $("capture-button").addEventListener("click", captureOnce);

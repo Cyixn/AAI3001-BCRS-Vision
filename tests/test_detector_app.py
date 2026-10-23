@@ -274,7 +274,7 @@ class DetectorAppTests(unittest.TestCase):
             self.assertIn(b"Scan results", page)
             self.assertIn(b"Product volume: 150 ml to 3 L", page)
             self.assertIn(b"Capture high-resolution still", page)
-            self.assertIn(b"amber means a barcode was decoded", page)
+            self.assertIn(b"solid blue means a barcode was decoded", page)
             self.assertNotIn(b"human-assisted", page)
             self.assertNotIn(b'id="human-review"', page)
             self.assertIn(b"BCRS mark</strong>", page)

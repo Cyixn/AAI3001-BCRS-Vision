@@ -31,7 +31,7 @@ To also test the provisional BCRS mark checkpoint in the same camera view,
 start with `--mark-weights runs/detect/deposit-mark-oct1-v3-960/weights/best.pt`.
 The **Show BCRS mark boxes** switch is under **Mark model details** and is
 on by default when a mark checkpoint is loaded. In the one-container view, at most one candidate appears
-in purple, with its status shown in Scan results. During live scanning the
+as a round cream outline, with its status shown in Scan results. During live scanning the
 mark preview checks each available live frame in the background at
 1280-pixel model input, with one mark request in flight at a time. Bottle and
 barcode updates do not wait for mark inference. All three overlays now draw
@@ -39,7 +39,7 @@ on the same live refresh, but mark boxes are still based on separate model
 inference and may lag a rapidly moving container. Small box-position changes
 are smoothed in the display; raw model confidence and saved evidence are not.
 The fourth checklist row reports whether the mark model has detected a mark.
-The purple outline remains on the camera view. This is a detection check, not
+The cream outline remains on the camera view. This is a detection check, not
 verification of a refund or an official eligibility decision.
 
 Open <http://127.0.0.1:8768>. Choose an existing photograph, or select **Use
@@ -56,6 +56,26 @@ The application listens on loopback only. Images are sent to the local Python
 process for inference and are not retained by the server. Accepted uploads are
 limited to 20 MB and 50 megapixels.
 
+### Test the interface without trained weights
+
+```powershell
+.venv\Scripts\python.exe scripts\run_detector_ui_only.py --port 8768
+```
+
+This serves the real page, barcode reader, frame-quality check and product
+catalog, but replaces the container model with one that returns no boxes, so
+the container check stays waiting. Use it for interface and webcam testing only.
+
+## Interface
+
+The scanner uses the bcrs.sg colour palette; the colour tokens are at the top
+of `detector.css`. The results panel opens with a neutral summary, "N of M camera checks passed",
+and a bar with one segment per check. It never states eligibility or a refund
+amount. A fixed **Empty and uncrushed** row reminds the user to check that by
+hand. On the camera view, lime outlines are containers, blue outlines are
+barcodes (dashed while reading) and round cream outlines are BCRS mark
+suggestions.
+
 ## Current output
 
 The active pipeline shows:
@@ -64,7 +84,7 @@ The active pipeline shows:
 - a lightweight same-container continuity heuristic based on class and box overlap
 - frame-quality screening for blur and extreme brightness
 - a diagnostic appearance-change count in the JSON report; it is not a full-rotation check
-- decoded conventional 1-D barcodes when ZXing or OpenCV can read them, with an amber
+- decoded conventional 1-D barcodes when ZXing or OpenCV can read them, with a blue
   box around each successfully decoded barcode
 - when exactly one barcode is decoded, only the bottle/can candidate enclosing
   that barcode is displayed; unrelated model candidates are suppressed
@@ -131,14 +151,14 @@ also retry OpenCV with 2× grayscale or (for small frames) 3× grayscale, then
 clockwise and counter-clockwise 90° views. Returned box coordinates are mapped
 back to the original image. ZXing decoded a 646×866
 team image whose vertical EAN-13 code was not decoded by any OpenCV attempt.
-An amber box still requires an actual decode; focus, glare, size, tilt, and
+A solid blue box still requires an actual decode; focus, glare, size, tilt, and
 limitations of the reader can prevent that even when bars are visible.
 During live scan, a separate barcode-only request also checks the camera's
 full-resolution image about once per second. It does not run the container or
 mark models, so their sampled-frame size stays at 1280 pixels. A successful
 detail read can fill the barcode and known-volume rows and briefly display its
 box on the live frame. The extra pass improves the pixels available to the
-reader; it does not guarantee a decode. The amber and purple labels are placed
+reader; it does not guarantee a decode. The barcode and mark labels are placed
 beside their outlines so they do not cover the barcode or mark. A catalog
 barcode can establish the displayed Bottle/Can type, while the number next to
 that type remains the raw container model box score.
@@ -195,7 +215,7 @@ and a broader product-held-out evaluation.
 No Deposit Mark model is active without `--mark-weights` in the main scanner. The latest
 [October mark experiment](experiments/deposit-mark-oct1-2026-10-01.md)
 improved the combined test score, but its checkpoint missed one of five
-newly reserved marks. The automatically shown purple suggestions described above and the
+newly reserved marks. The automatically shown mark suggestions described above and the
 separate experimental preview at <http://127.0.0.1:8771/> are for testing
 only. The checklist reports mark detection, while refund eligibility remains
 unverified. Its trained
