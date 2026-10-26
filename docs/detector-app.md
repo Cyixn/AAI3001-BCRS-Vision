@@ -1,253 +1,211 @@
-# Local detector application
+# Local BCRS Vision console
 
-The detector application accepts a JPEG, PNG, or WebP upload, can capture a
-still frame, and can continuously inspect frames from the hosting laptop's
-camera. It runs the trained detector on the computer hosting the server and
-overlays container boxes in the browser.
+The scanner uses one multi-container workflow for both one item and a table of
+items. Run it locally with the container, mark and optional public-data shape
+checkpoints:
 
-## Start the app
-
-Install the training extra and provide a trained checkpoint:
-
-From a fresh source checkout, first download the pinned, MIT-licensed
-[OpenCV Zoo YuNet model](https://github.com/opencv/opencv_zoo/blob/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx)
-used to suppress face-shaped false bottle boxes:
-
-```sh
-python scripts/fetch_yunet.py
+```bash
+PYTHONPATH=src .venv/bin/python -m bcrs_vision.detector_app \
+  --weights runs/detect/pilot50-yolo26n-seed3001/weights/best.pt \
+  --mark-weights runs/detect/deposit-mark-oct1-v3-960/weights/best.pt \
+  --condition-weights runs/condition/warp-mobilenet-v1/best.pt \
+  --device mps --port 8768
 ```
 
-The script verifies a fixed SHA-256 before saving the ignored model file.
-Project-trained detector weights remain separate local artifacts.
+Open <http://127.0.0.1:8768/>. On other hardware choose an available device.
+The three checkpoints in the command above and the YuNet asset are included in
+Git; [the runtime manifest](../configs/runtime-models.json) records their hashes.
+Downloaded datasets and other training runs remain local. Face rejection
+uses the bundled OpenCV Zoo YuNet model; it removes face-centred container
+proposals rather than adding a face class to the bottle model.
 
-```powershell
-$env:YOLO_CONFIG_DIR = (Resolve-Path ".yolo-config").Path
-bcrs-detect-app `
-  --weights runs/detect/pilot50-yolo26n-seed3001/weights/best.pt `
-  --port 8768
-```
+## Workflow
 
-To also test the provisional BCRS mark checkpoint in the same camera view,
-start with `--mark-weights runs/detect/deposit-mark-oct1-v3-960/weights/best.pt`.
-The **Show BCRS mark boxes** switch is under **Mark model details** and is
-on by default when a mark checkpoint is loaded. In the one-container view, at most one candidate appears
-in purple, with its status shown in Scan results. During live scanning the
-mark preview checks each available live frame in the background at
-1280-pixel model input, with one mark request in flight at a time. Bottle and
-barcode updates do not wait for mark inference. All three overlays now draw
-on the same live refresh, but mark boxes are still based on separate model
-inference and may lag a rapidly moving container. Small box-position changes
-are smoothed in the display; raw model confidence and saved evidence are not.
-The fourth checklist row reports whether the mark model has detected a mark.
-The purple outline remains on the camera view. This is a detection check, not
-verification of a refund or an official eligibility decision.
+- Choose a **Camera** source or leave automatic selection, which prefers a named
+  built-in laptop camera. **Connect camera** requests a landscape stream and starts scanning.
+  The active device, actual dimensions and orientation appear below the feed. **Pause live scan** freezes observations;
+  **Resume live scan** continues. There is no individual/bulk selector.
+- Each confirmed item receives an ID and colour. Only outlines appear over the
+  image; its matching colour, thumbnail, type, score and five checks are in the
+  register beside the feed. Compact displays stack the register below it.
+- Live tracks need two associated detections. A track leaving view becomes dim
+  and is removed after three seconds. IDs are never reused in the page session.
+  **Clear tracks** discards all current evidence. A fresh image or camera
+  connection also starts fresh tracks.
+- **Capture detail still** pauses scanning, captures the available native camera
+  pixels, and assesses each item found in that image. Existing matching tracks
+  retain their evidence while the fresh crop is assessed. Capture results do
+  not expire while viewing the still. Resume explicitly when ready.
+- **Open image** starts a fresh image scan and assesses each detected item.
+- **Export scan** downloads a version-2 JSON report with separate per-item
+  barcode reads, product records, mark and shape observations and checklist
+  states. The report never declares emptiness or RVM acceptance verified.
 
-Open <http://127.0.0.1:8768>. Choose an existing photograph, or select **Use
-camera** and then **Start live scan**. Hold up one beverage container and rotate
-it slowly. The current detector box updates while the inspection checklist
-accumulates evidence from usable frames.
+The checklist distinguishes locating bars from decoding digits. Live codes
+need two independent reads; a still needs one. Volume is checked only when the
+actual decoded code matches the local catalogue and its recorded volume is
+150–3000 ml. Finding a barcode-shaped region does not tick either row.
+A mark score of at least 0.75 ticks the mark observation; lower candidates
+remain pending. Bottle shape is explicitly experimental and only runs for a
+trusted plastic-bottle class. It does not assess cans, holes or hidden liquid.
 
-An uploaded photograph is assessed as **one image**. It can establish that a
-container was detected in that image or that a barcode was decoded, but it
-cannot satisfy a live-session stable-frame count or demonstrate multiple views.
-Those counters appear only during camera inspection.
+## Processing and evidence isolation
 
-The application listens on loopback only. Images are sent to the local Python
-process for inference and are not retained by the server. Accepted uploads are
-limited to 20 MB and 50 megapixels.
+The camera requests up to 3840×2160, 16:9, 30 fps; these are preferences,
+not permission to stretch or rotate the actual pixels. The browser/hardware
+may supply different dimensions, which are displayed. Explicit device selection
+avoids an unwanted browser-default camera. Captures keep the native orientation.
 
-## Current output
+Container frames are capped at 1920 pixels on the longest edge. Frequent live
+box updates use a full-frame 960 model pass with face rejection plus one 640
+search view. Discovery includes quarter turns of the full image and overlapping
+shallow landscape strips, plus overlapping tall and wide crops for table-sized
+samples. A 16:9 image has 48 search views. Tall and rotated wide crops are
+interleaved, with central wide views first so sideways discovery does not wait
+behind an upright-only sweep. Live frames alternate discovery with
+rechecking the successful search context of a tracked small/rotated item; stills
+inspect every view. This spreads recovery work across frames rather than
+periodically blocking all boxes with a complete sweep. A crop hint selects pixels
+and cannot create a model detection. Native barcode/mark crops remain separate.
+Missing fast-frame observations hold their last measured outline for at most
+500 ms, then only the three-second absent card remains. No synthetic frame-rate
+interpolation occurs.
 
-The active pipeline shows:
+Crop-edge fragments are rejected. Merging uses IoU plus at least 80 percent
+coverage of the smaller box and aligned narrow-axis centres, preventing a bottle's
+partial top view from generating a second item while preserving adjacent objects.
+When two such proposals represent a complete item and one end of it, keep the
+credible containing outline even if the end has a slightly higher score. This
+requires matching orientation and comparable narrow-axis width; a scene-wide
+proposal must not replace a narrow individual bottle.
+Low proposals below 0.30 are not displayed. Angled views are recovered from
+located bars when one initial candidate needs it; rotated outlines are mapped
+from actual rotated inference, not cosmetically rotated axis-aligned guesses.
 
-- continuously updated plastic-bottle or metal-can boxes and confidence
-- a lightweight same-container continuity heuristic based on class and box overlap
-- frame-quality screening for blur and extreme brightness
-- a diagnostic appearance-change count in the JSON report; it is not a full-rotation check
-- decoded conventional 1-D barcodes when ZXing or OpenCV can read them, with an amber
-  box around each successfully decoded barcode
-- when exactly one barcode is decoded, only the bottle/can candidate enclosing
-  that barcode is displayed; unrelated model candidates are suppressed
-- a small local face detector suppresses a bottle/can prediction that largely
-  consists of a face when no decoded barcode belongs to that prediction
-- printed volume for exact barcode matches in a small photo-checked product
-  catalog; unknown barcodes keep the volume item unresolved
-- local inference time and a resettable inspection session
-- a downloadable inspection report containing the accumulated class, frame
-  count, varying-view count, decoded barcodes, and latest frame-quality result;
-  it contains no image data and explicitly leaves eligibility unverified
+A separate single detail worker fairly schedules the least recently inspected
+visible track. It sends that item's original-resolution crop to independent
+barcode, mark and eligible shape endpoints. Each network request has a 12-second
+timeout. It does not enqueue an unbounded backlog or block the container loop.
+Weak marks are revisited after 600 ms and strong marks after 1200 ms; shape crops
+after two seconds. Fair scheduling retries unresolved barcode reads after 250 ms
+and accepted codes after 1000 ms. These intervals are minimum waits, not promises
+of completion when multiple items share the worker. Barcode decoding uses ZXing/OpenCV,
+including localized crop/rotation retries;
+it never reads digits from the known-product catalogue as a shortcut.
 
-The former "Visual changes recorded" checklist row has been removed: frame
-hash differences cannot establish a complete rotation or full surface
-coverage, regardless of how many times a person turns the bottle. The
-current continuity logic is designed for one container in view at a
-time and is not a trained object re-identification model. Live frames are
-resized to 1280 pixels wide for better barcode detail. **Capture
-high-resolution still** uses the camera's full available resolution and adds
-to the current inspection rather than clearing it. If live scanning was active,
-it resumes after the capture; a stop or reset during capture is respected. The scanner retains
-collected evidence through missed frames and pause/resume; use **Start next
-container** before showing a different physical container. A new image upload
-starts a new scan automatically. A repeatedly decoded live barcode can fill
-its checklist item even if the bottle model misses that frame. A single-image
-upload uses its one decoded read. Live reads seen only once, or far less often
-than the leading read, are treated as tentative; persistent competing reads
-still require review.
-Barcode association and the face check are display guards, not a retrained
-bottle model. The face check runs locally with OpenCV Zoo's YuNet model
-(`src/bcrs_vision/models/face_detection_yunet_2023mar.onnx`, MIT license in
-the same directory). It suppresses a candidate when a detected face is mostly
-inside and centred in its box, even if the model box extends down the torso;
-a barcode-matched container is preserved. A missed face or another kind of
-false positive may still appear. A wide horizontal bottle held across a face
-is no longer rejected merely because the face centre lies inside its box.
-When the normal-orientation bottle detector finds nothing, the scanner also
-tries quarter-turns and maps any box back onto the camera image. The mark
-preview similarly tries rotated views when the upright view has no mark
-candidate; these fallback frames take longer than ordinary frames.
-The bundled catalog has three examples checked against original team photos:
-Nat's Bee Honey Lemon (1.5 L), Rokeby Double Espresso (425 ml), and Rokeby
-Dutch Chocolate (425 ml). Their source photo paths are recorded in
-`src/bcrs_vision/product_catalog.json`. This is **not** the official BCRS
-product registry. A match supports only the printed-volume check, not a
-refund decision. The app flags multiple barcodes or a product/container-class
-mismatch for review. The matched printed volume can still check the 150 ml to
-3 L row during a class mismatch, while the overall assessment remains a manual
-check. A different photo-checked catalog can be supplied with
-`--product-catalog path/to/catalog.json`.
-Use **Save inspection report** to download the current evidence as JSON for
-review or troubleshooting. If more than one barcode persists in the scan, the
-app flags the scan for review because it may have seen multiple containers.
-The saved report is not a refund decision or proof of full surface coverage.
+Coordinates are normalized to the camera source. Detail crop coordinates map
+back to that source. Codes and marks outside the item's box are rejected even
+when a padded crop includes a neighbour. Results have item, reset-generation,
+request-version and motion checks; late or removed-item responses cannot update
+a replacement track. Type uses recent score-weighted votes and a decoded known
+product rather than flipping on one contrary class prediction.
 
-The barcode path first tries ZXing, which can decode some rotated or curved
-codes that OpenCV misses. OpenCV's native-size pass can replace a narrow ZXing
-scan strip with the fuller barcode area when it decodes the same value. When
-OpenCV cannot localize a ZXing decode, a very narrow strip is expanded into an
-approximate display region; the yellow outline is not a pixel-precise annotation.
-Live scanning runs only these fast native-size passes and requests the next frame
-shortly after the previous one finishes. Uploaded photos and high-resolution stills
-also retry OpenCV with 2× grayscale or (for small frames) 3× grayscale, then
-clockwise and counter-clockwise 90° views. Returned box coordinates are mapped
-back to the original image. ZXing decoded a 646×866
-team image whose vertical EAN-13 code was not decoded by any OpenCV attempt.
-An amber box still requires an actual decode; focus, glare, size, tilt, and
-limitations of the reader can prevent that even when bars are visible.
-During live scan, a separate barcode-only request also checks the camera's
-full-resolution image about once per second. It does not run the container or
-mark models, so their sampled-frame size stays at 1280 pixels. A successful
-detail read can fill the barcode and known-volume rows and briefly display its
-box on the live frame. The extra pass improves the pixels available to the
-reader; it does not guarantee a decode. The amber and purple labels are placed
-beside their outlines so they do not cover the barcode or mark. A catalog
-barcode can establish the displayed Bottle/Can type, while the number next to
-that type remains the raw container model box score.
-Container boxes are still axis-aligned. Rotating the model's rectangular box
-would require oriented-box or segmentation labels and a separately evaluated
-model; a visual rotation of the current box would misrepresent its measured
-extent. The mark model can still mistake lookalike printed circles such as a
-LOW FAT icon for a BCRS mark. Its box does not verify the mark.
-The single-container detector keeps its 0.10 threshold by default.
-Use `--display-confidence` to change the display floor separately from the
-proposal threshold. The experimental batch count uses at least 0.30; it can
-miss true objects below that floor. A higher single-container default was
-rejected after validation showed worse recall without fewer unmatched boxes. On the
-pilot50 held-out photos this recovered 9 of 10 labelled containers at 640-pixel
-model input, versus 6 of 10 at the previous 0.25 threshold; this is a small
-single-product test and does not establish performance on new containers or
-faces. Lower confidence can also admit more false positives, so the barcode
-association and face filter remain active. Live frames retain 1280-pixel width
-because reducing this to 960 pixels sharply reduced successful barcode reads
-on the available photos. Live scan keeps the native camera video visible while
-bottle, barcode, and mark boxes update after analysis of each sampled frame.
-The status distinguishes the live camera from the slower box update rate.
-Rapid motion can make a box trail the current video position; hold the
-container steady briefly when checking a box. The displayed milliseconds per
-frame include capture, transfer, and analysis; use a high-resolution still for
-difficult barcodes. Sideways container views also receive rotated model passes
-when the ordinary result is missing, unusually wide, or rejected as a face
-overlap. The most compact overlapping container box is selected after the face
-guard runs. Weak bottle-versus-can guesses are displayed as "Container" rather
-than asserting a type. When a repeatedly decoded barcode matches the small
-team-photo product catalog, its reviewed container type is shown; the detector
-box score remains the model's actual raw score. Purple mark boxes use only an
-outline so they do not cover the printed mark.
+Barcode-only responses preserve a recent mark outline. Each outline expires
+independently after 1600 ms or a substantial container movement; a fresh mark
+request with no matching box clears that outline. The checklist retains earlier
+mark evidence, so a historical score is not a promise of a box in every frame.
+Weak mark observations also receive quarter-turn retries. The 0.75 checklist
+threshold is unchanged; a 61% observation can have an outline while remaining
+pending. Only measured geometry is displayed.
 
-The main screen contains automatic findings only. The optional human-assisted
-screening form has been removed, together with its manual volume, mark,
-empty-state and damage answers. Saved reports use `inspection-report-v3` and
-record automatic container, barcode, known-product volume and mark observations.
-**Start next container** clears those observations before switching items.
+Tracks associate geometry, not physical identity. Similar touching/crossing
+containers or long occlusions can produce new IDs or incorrect associations.
+Space items apart and keep them reasonably stationary during bulk scanning.
+This is not a trained re-identification system. Small print still needs enough
+original pixels, focus and contrast; interpolation cannot recover uncaptured
+barcode bars. Label-facing placement and higher-resolution capture help.
+The approach follows the principle of inspecting smaller image regions at useful
+object scale ([Ultralytics sliced inference guidance](https://docs.ultralytics.com/guides/sahi-tiled-inference/));
+SAHI is not a dependency of this implementation.
 
-The independent full-resolution barcode pass first decodes the native pixels.
-If decoding fails but bars are located, it straightens and enlarges those
-regions and tries decoding again. The visible barcode outline is dashed and
-labelled **Barcode · reading** until a valid number is decoded; located bars
-alone never supply a product match, volume, or green readable-barcode tick.
-When located bars are beside a detected face and the container model misses,
-the scanner uses that side of the frame for a closer container search, using
-quarter-turn views when necessary. The failed 45-degree polygon fallback was
-removed; outlines remain axis-aligned.
+## Shape experiment
 
-The app still does not read arbitrary printed volumes or infer emptiness or
-damage automatically. Automatic readiness requires independently tested models
-and a broader product-held-out evaluation.
-No Deposit Mark model is active without `--mark-weights` in the main scanner. The latest
-[October mark experiment](experiments/deposit-mark-oct1-2026-10-01.md)
-improved the combined test score, but its checkpoint missed one of five
-newly reserved marks. The automatically shown purple suggestions described above and the
-separate experimental preview at <http://127.0.0.1:8771/> are for testing
-only. The checklist reports mark detection, while refund eligibility remains
-unverified. Its trained
-checkpoint remains a local artifact outside Git.
+The shape classifier is MobileNetV3 Small trained solely on public WaRP-C
+plastic-bottle crops. Its labels describe unflattened versus crushed/flattened
+shape. Validation, training details and limits are in
+[the public-data experiment](experiments/condition-public-2026-10-08.md).
+Scores below 0.80 or unsuitable crops return unclear; a live observation expires
+if it cannot be refreshed for three seconds. A captured-still observation
+persists until a new assessment. **Test a cropped bottle photo** invokes only
+this experiment and never ticks the container/barcode/volume/mark checks.
+Wide bottle crops are turned 90 degrees once before shape classification to
+match an upright view. This is deterministic, not a search for the highest score.
 
+No human-assisted screening form is present. Empty contents behind an opaque
+wrapper cannot be confirmed by this RGB camera. Damage predictions are not an
+official scheme rejection rule, and the RVM makes the acceptance decision.
 
-## Batch count
+## Validation of the console update (8 October)
 
-Choose **Batch count** to detect multiple containers in a wide image or camera
-view. This mode preserves native capture pixels, checks three overlapping
-square regions as well as the full frame, rejects crop-truncated fragments,
-and merges overlapping boxes. A uniquely decoded barcode does not discard
-other detected containers in this mode. Each displayed box is numbered.
+Automated checks cover five independent tracks, reordered/moved detections,
+per-item codes and catalogue products, neighbouring evidence rejection, three
+second expiry, reset/late-response safety, native crop mapping, fair detail
+scheduling, label-free overlays and captured-still condition retention.
 
-The batch panel reports current container detections, decoded barcode numbers
-and mark boxes. It does not apply the one-container session's barcode, type,
-volume or green checks to all objects. Switch to **One container** for the
-existing detail inspection. Changing modes clears previous evidence.
-This is an experimental count view; a five-photo validation composite produced
-three detections with the current pilot model, not five. It is not a verified
-five-container capture or per-item eligibility workflow.
+Real-model replay uses saved screenshots and a synthetic layout made from five
+existing bottle photos; neither is a five-bottle live-camera acceptance test.
+The face-only replay has no displayed container. Angled hand/bottle recovery
+retains a real bottle proposal. The composite currently misses its crushed
+bottle; remaining small-object detection and tiny-barcode decoding are model/
+capture limitations, not solved by the UI. No screenshots were used for training
+in this update. The other saved container checkpoints were compared and not
+selected because they regressed these cases.
 
-Small barcode/mark labels now choose a side and vertical offset that avoid
-other detail outlines and labels when space allows. The tracking counter is
-capped at `3/3`; a missing tracked item is labelled **Container seen earlier**.
-The checks explicitly distinguish **Barcode number read** from located bars
-and **Product volume** from a barcode lookup that has not happened yet.
+## Camera and update regression (2026-10-08)
 
+The previous app received 1080×1920 from the browser; after explicit landscape
+constraints, the current MacBook Air Camera supplied 1920×1080. Live empty-scene
+updates measured roughly 18.5 Hz versus 7.5 Hz before. This is not a guaranteed
+rate for five objects or while the GPU is busy with mark/condition inference.
+A previous 1280-pixel five-photo fixture measured a warm median HTTP round trip
+of 29.0 ms for the frequent path versus 118.6 ms before. That earlier frequent
+path found fewer small items. It has now been replaced by progressive search,
+as described above. No retraining or confidence inflation is involved.
 
-## Barcode and type continuity fixes (7 October)
+## Horizontal and small-sample regression (2026-10-08)
 
-Native barcode-only responses update the barcode and known-volume checklist
-rows immediately, even if the model request is slow or its display overlay
-expires. Reusing an overlay does not count as another read. A response from
-before a stop or reset cannot change the next inspection. Reader errors appear
-in the barcode row instead of silently looking like an endless search.
+Four supplied camera regions were replayed through the actual local MPS models.
+The horizontal and smallest examples originally returned zero containers; the
+updated still path returns one bottle in each of the four examples. The browser
+replay of the horizontal image decodes EAN-13 9336243003951, looks up 425 ml,
+outlines the mark at 61%, and reports intact shape at 89%. It shows **4/5**,
+because the mark remains below the unchanged 75% threshold. The smallest image
+now shows a bottle at 52%, localized barcode bars and intact shape at 93%, but
+barcode digits and the mark remain unresolved (**2/5**).
 
-A recently located bar region is passed as a normalised hint to the independent
-native-pixel request. The decoder still checks the whole image, then retries
-located crops with white margins, enlargement and alternate thresholding. A hint
-never supplies the barcode digits. Both uploaded images and camera stills use
-this detailed decoding path. The volume row still requires an actual decoded
-number matching a known product.
+At a 1920-pixel upload edge, progressive HTTP replay measured median round trips
+of 45.85 ms for the horizontal example and 42.35 ms for the small example.
+Repeating their successful search contexts preserved actual detections. These
+are isolated replay request timings, not measured five-item live-camera rates.
+The existing five-photo composite now returns five bottle boxes; the face-only
+replay returns none. An old annotated microphone screenshot produced a false
+proposal around its embedded UI label. It is not a clean camera negative and
+does not establish microphone-scene accuracy. The update does not solve every
+background false positive or small-print detection case.
 
-For a spatially tracked container, the displayed type uses up to nine recent
-model predictions. One contrary can prediction does not overturn consistent
-bottle views; sustained contrary evidence can correct an initial type. Scores
-remain the current model's raw scores. A known, repeatedly decoded product
-barcode still takes precedence. Batch detections keep their separate types.
+102 Python and 45 JavaScript regression tests pass. Browser verification used
+the final local server and the supplied horizontal/small images. Screenshots
+are resampled evidence rather than native camera frames, and were not used for
+training. Five physical table samples still require a live acceptance test.
 
-Validation: a generated low-contrast sideways EAN-13 that failed whole-image
-decoding was decoded correctly using its native region hint. This is a decoder
-regression fixture, not proof that the submitted camera screenshots decode.
-The latest screenshot with baked-in overlays still did not decode, even when
-cropped; real native camera pixels are required to establish that case.
+### Additional sideways regression
+
+A subsequent 1412×796 camera-region screenshot still returned zero containers.
+The model's full rotated views scored too low and the tall crops cut across the
+bottle's length. Face rejection was not the cause. Native wide crops recover a
+plastic-bottle proposal at 38.5% in the still replay; the browser shows one
+container, a mark outline at 80%, and located barcode bars with unread digits.
+Type remains uncertain and shape is not assessed because the container class
+score is below its type-voting threshold. Thresholds were not lowered.
+
+Six repeats of the successful live search context each returned one proposal;
+the five warm HTTP requests had a 38.9 ms median. This excludes cold model
+startup, the detail worker, full search-cycle time and physical camera latency.
+The larger discovery sweep increases still-analysis cost and full search-cycle
+time; individual live updates still request only one extra crop. The earlier
+complete horizontal outline, small bottle, face-only negative and five-photo
+fixture were replayed again. 105 Python and 45 JavaScript tests pass after adding
+horizontal coverage and complete-versus-fragment regression checks.
+The composite returns five proposals, but one spans multiple samples; count
+alone does not establish correct five-item localization. This pre-existing
+composite failure remains, alongside the small-print and background limitations.

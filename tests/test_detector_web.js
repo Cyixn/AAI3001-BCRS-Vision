@@ -1,118 +1,138 @@
-const assert = require('node:assert/strict');
-const {test} = require('node:test');
-const vm = require('node:vm');
-const fs = require('node:fs');
-const path = require('node:path');
-
-function scanner() {
-  const items = new Map();
-  const element = (id) => {
-    if (!items.has(id)) {
-      const classes = new Set();
-      const children = new Map();
-      items.set(id, {value: id === 'scan-mode' ? 'single' : '', checked: true,
-        textContent: '', hidden: false, disabled: false, style: {},
-        classList: {add: x => classes.add(x), remove: (...xs) => xs.forEach(x => classes.delete(x)),
-          toggle: (x, on) => on ? classes.add(x) : classes.delete(x), contains: x => classes.has(x)},
-        replaceChildren() {}, addEventListener() {}, querySelector(selector) {
-          if (!children.has(selector)) children.set(selector, {textContent: ''});
-          return children.get(selector);
-        }});
-    }
-    return items.get(id);
-  };
-  let now = 0;
-  const context = vm.createContext({document: {getElementById: element,
-      querySelector: element, querySelectorAll: () => []},
-    window: {addEventListener() {}}, performance: {now: () => now},
-    URL: {revokeObjectURL() {}}, setTimeout: () => 1, clearTimeout() {}, URLSearchParams});
-  for (const name of ['inspection-report.js', 'live-boxes.js', 'detector.js']) {
-    let source = fs.readFileSync(path.join(__dirname, '../src/bcrs_vision/detector_web', name), 'utf8');
-    if (name === 'detector.js') source = source.replace('resetInspection("Detections will appear here.");\ncheckHealth();', '');
-    vm.runInContext(source, context);
-  }
-  return {run: code => vm.runInContext(code, context), element, advance: ms => now += ms};
+const {test}=require('node:test');const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+function scanner(){
+ let time=0;const ids=new Map();
+ class Element {
+  constructor(){this.children=[];this.attrs={};this.dataset={};this.textContent='';this.checked=true;this.style={setProperty(){}};this.classList={add(){},remove(){},toggle(){}};this.width=1000;this.height=1000;this.listeners={};}
+  get lastChild(){return this.children.at(-1);}
+  append(...els){for(const e of els){e.parent=this;this.children.push(e);}}
+  replaceChildren(...els){this.children=[];this.append(...els);}
+  remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);}
+  querySelector(selector){return this.children.find(x=>x.className===selector.slice(1))||null;}
+  getAttribute(name){return this.attrs[name]||null;}
+  setAttribute(name,val){this.attrs[name]=val;}
+  addEventListener(name,fn){this.listeners[name]=fn;}
+  getContext(){return {drawImage(){}};}
+  toBlob(fn){fn({type:'image/jpeg'});}
+  toDataURL(){return 'data:image/jpeg,test';}
+  click(){}
+ }
+ const element=id=>{if(!ids.has(id))ids.set(id,new Element());return ids.get(id);};
+ class ImageElement extends Element {async decode(){}}
+ const context=vm.createContext({console,Image:ImageElement,document:{getElementById:element,createElement:()=>new Element(),createElementNS:()=>new Element()},
+  performance:{now:()=>time},AbortController,URL:{createObjectURL:()=>'',revokeObjectURL(){}},Blob,
+  setTimeout:()=>1,clearTimeout(){},setInterval(){},fetch:async()=>({ok:true,json:async()=>({status:'ready',model:'test',experimental_mark_available:true,experimental_condition_available:true})})});
+ for(const name of ['container-tracks.js','detector.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/bcrs_vision/detector_web',name),'utf8'),context);
+ return {run:code=>vm.runInContext(code,context),element,advance:ms=>time+=ms};
 }
-
-const read = {width: 1920, height: 1080, barcodes: [
-  {value: '9336243003951', type: 'EAN_13', bbox_xyxy: [100, 200, 150, 400]}],
-  product_matches: [{barcode: '9336243003951', barcode_type: 'EAN_13',
-    name: 'Rokeby', volume_ml: 425, container_class: 'plastic_bottle'}]};
-
-test('two independent native reads update barcode and volume without a model response', async () => {
-  const s = scanner();
-  s.run(`liveScanning = true; liveSession = 1; evidence.mode = 'live';
-    frameBlob = async () => ({type: 'image/jpeg'});
-    sendBarcodeFrame = async () => (${JSON.stringify(read)});`);
-  await s.run('scanFullResolutionBarcode(1)');
-  assert.equal(s.element('[data-criterion="barcode"]').classList.contains('pass'), false);
-  await s.run('scanFullResolutionBarcode(1)');
-  assert.equal(s.element('[data-criterion="barcode"]').classList.contains('pass'), true);
-  assert.equal(s.element('[data-criterion="volume"]').classList.contains('pass'), true);
-  s.advance(2000);
-  s.run('addRecentFullResolutionBarcode({width:1280,height:720,barcodes:[]})');
-  assert.equal(s.run('evidence.barcodeCounts.get("EAN_13: 9336243003951")'), 2);
-  assert.equal(s.run('stableProduct().volume_ml'), 425);
+const frame={width:1000,height:1000,detections:[{class_name:'plastic_bottle',confidence:.85,bbox_xyxy:[100,100,300,900]},{class_name:'metal_can',confidence:.9,bbox_xyxy:[600,200,850,800]}]};
+test('native crops keep camera pixels and map evidence back to source coordinates',()=>{
+ const s=scanner();s.run('const crop=itemCrop({width:3840,height:2160},[.1,.2,.3,.8]);');
+ assert.equal(s.run('crop.canvas.width'),876);assert.equal(s.run('crop.canvas.height'),1400);
+ assert.equal(s.run('mapCropGeometry({width:100,height:100,barcodes:[{bbox_xyxy:[0,0,100,100]}]},crop,["barcodes"]).barcodes[0].frame_box[0]'),330/3840);
+});
+test('item cards have separate five-check lists and video outlines contain no text',()=>{
+ const s=scanner();s.run(`stillView=true;tracks.update(${JSON.stringify(frame)},0,true);render();`);
+ assert.equal(s.run('cards.size'),2);assert.equal(s.run('cards.get(1).rows.length'),5);
+ assert.equal(s.element('live-overlay').children.length,2);
+ for(const box of s.element('live-overlay').children)assert.equal(box.textContent,'');
+});
+test('shape result applies to one crop and catalogue reads do not leak to another item',async()=>{
+ const s=scanner();await Promise.resolve();s.run(`tracks.update(${JSON.stringify(frame)},0,true);stillView=true;liveSession=4;markAvailable=true;conditionAvailable=true;
+ fetch=async url=>({ok:true,json:async()=>url.startsWith('/api/condition')?{model:'public',observations:[{label:'intact',confidence:.92}]}:
+ url.startsWith('/api/barcode')?{width:228,height:864,barcodes:[{type:'EAN_13',value:'123',bbox_xyxy:[35,500,120,550]}],product_matches:[{barcode_type:'EAN_13',barcode:'123',name:'Test',container_class:'plastic_bottle',volume_ml:425}]}:{marks:[]}});`);
+ await s.run('launchDetail(tracks.items.get(1),{width:1000,height:1000},4,true)');
+ assert.equal(s.run('tracks.items.get(1).condition.label'),'intact');assert.equal(s.run('trackProduct(tracks.items.get(1),true).product.volume_ml'),425);
+ assert.equal(s.run('tracks.items.get(2).codes.size'),0);assert.equal(s.run('tracks.items.get(2).condition'),null);
+});
+test('pending detail never queues a second item and does not block detection',async()=>{
+ const s=scanner();await Promise.resolve();s.run(`tracks.update(${JSON.stringify(frame)},0,true);liveScanning=true;liveSession=1;
+ markAvailable=true;conditionAvailable=true;let calls=0;fetch=()=>{calls++;return new Promise(()=>{})};queueDetail(1);queueDetail(1);`);
+ await Promise.resolve();assert.equal(s.run('detectorPending'),false);assert.ok(s.run('detailRequest!==null'));assert.equal(s.run('calls'),3);
+});
+test('fair worker selects the least recently inspected visible item',()=>{
+ const s=scanner();s.run(`tracks.update(${JSON.stringify(frame)},0,true);liveScanning=true;liveSession=1;tracks.items.get(1).detailAt=0;
+ let selected;launchDetail=t=>selected=t.id;queueDetail(1);`);assert.equal(s.run('selected'),2);
+});
+test('a reset during a detail request discards the late response',async()=>{
+ const s=scanner();await Promise.resolve();s.run(`tracks.update(${JSON.stringify(frame)},0,true);liveSession=1;
+ fetch=async()=>{clearTracks();return {ok:true,json:async()=>({marks:[{confidence:.99}],observations:[{label:'intact'}],barcodes:[{type:'EAN_13',value:'stale'}]})}};`);
+ await s.run('launchDetail(tracks.items.get(1),{width:1000,height:1000},1,true)');assert.equal(s.run('tracks.items.size'),0);assert.equal(s.run('cards.size'),0);
+});
+test('pausing invalidates an in-flight crop and keeps completed evidence',async()=>{
+ const s=scanner();await Promise.resolve();s.run(`tracks.update(${JSON.stringify(frame)},0,true);liveSession=1;tracks.items.get(1).condition={label:'crushed'};
+ fetch=async()=>{pauseLive();return {ok:true,json:async()=>({observations:[{label:'intact'}]})}};`);
+ await s.run('launchDetail(tracks.items.get(1),{width:1000,height:1000},1,true)');assert.equal(s.run('tracks.items.get(1).condition.label'),'crushed');
 });
 
-test('fresh detail overlays do not count the same response twice', async () => {
-  const s = scanner();
-  s.run(`liveScanning = true; liveSession = 1; evidence.mode = 'live';
-    frameBlob = async () => ({}); sendBarcodeFrame = async () => (${JSON.stringify(read)});`);
-  await s.run('scanFullResolutionBarcode(1)');
-  s.run(`const modelResult = {width:1280,height:720,barcodes:[],detections:[]};
-    addRecentFullResolutionBarcode(modelResult); accumulateEvidence(modelResult);`);
-  assert.equal(s.run('evidence.barcodeCounts.get("EAN_13: 9336243003951")'), 1);
+test('live detector frames are bounded in either orientation; still captures preserve native pixels',()=>{
+ const s=scanner();assert.equal(s.run('frameCanvas({width:1080,height:1920}).height'),1280);
+ assert.equal(s.run('frameCanvas({width:1080,height:1920}).width'),720);
+ assert.equal(s.run('frameCanvas({width:3840,height:2160},Infinity).width'),3840);
 });
 
-test('a detail response from before reset cannot affect the next container', async () => {
-  const s = scanner();
-  s.run(`liveScanning = true; liveSession = 1; evidence.mode = 'live';
-    frameBlob = async () => ({}); sendBarcodeFrame = async () => {
-      liveSession += 1; return (${JSON.stringify(read)});
-    };`);
-  await s.run('scanFullResolutionBarcode(1)');
-  assert.equal(s.run('evidence.barcodeCounts.size'), 0);
+test('a rejected moving-item detail yields its turn to the next item',async()=>{
+ const s=scanner();await Promise.resolve();s.run(`tracks.update(${JSON.stringify(frame)},0,true);liveSession=1;
+ fetch=async()=>{tracks.items.get(1).box=[.4,.1,.55,.9];return {ok:true,json:async()=>({barcodes:[]})}};`);
+ await s.run('launchDetail(tracks.items.get(1),{width:1000,height:1000},1)');
+ assert.equal(s.run('tracks.items.get(1).detailAt'),0);assert.equal(s.run('tracks.items.get(2).detailAt'),-Infinity);
 });
 
-test('a still capture resumes an active scanner after processing', async () => {
-  const s = scanner();
-  s.run(`liveScanning = true; cameraStream = {}; evidence.mode = 'live';
-    frameBlob = async () => ({}); detectBlob = async () => {};
-    liveStep = () => {};`);
-  await s.run('captureOnce()');
-  assert.equal(s.run('liveScanning'), true);
-  assert.equal(s.element('scan-button').textContent, 'Pause live scan');
+test('captured still retains condition while a superseded live detail finishes, then assesses fresh shape',async()=>{
+ const s=scanner();await Promise.resolve();s.run(`tracks.update({width:1000,height:1000,detections:[${JSON.stringify(frame.detections[0])}]},0,true);
+ tracks.items.get(1).condition={label:'intact',confidence:.95};tracks.items.get(1).conditionAt=0;liveSession=1;conditionAvailable=true;markAvailable=false;
+ let releaseOld;detailRequest=new Promise(resolve=>releaseOld=resolve);
+ fetch=async url=>({ok:true,json:async()=>url.startsWith('/api/detect')?{width:1000,height:1000,inference_ms:1,detections:[${JSON.stringify(frame.detections[0])}]}:
+ url.startsWith('/api/condition')?{model:'public',observations:[{label:'crushed',confidence:.9}]}:{width:200,height:800,barcodes:[]}});`);
+ const capture=s.run('analyseStill({type:"image/jpeg"},{fresh:false})');
+ for(let i=0;i<8;i++)await Promise.resolve();
+ assert.equal(s.run('tracks.items.get(1).condition.label'),'intact');assert.equal(s.run('stillView'),true);
+ s.run('releaseOld()');await capture;assert.equal(s.run('tracks.items.get(1).condition.label'),'crushed');
+ s.advance(10000);s.run('render()');assert.match(s.run('cards.get(1).rows[4].detail.textContent'),/Crushed/);
+});
+test('clear during still capture cannot repopulate tracks with a delayed detector response',async()=>{
+ const s=scanner();await Promise.resolve();s.run(`fetch=async()=>{clearTracks();return {ok:true,json:async()=>(${JSON.stringify(frame)})}};`);
+ await s.run('analyseStill({type:"image/jpeg"})');assert.equal(s.run('tracks.items.size'),0);
 });
 
-test('a stop made during a still capture takes precedence over resuming', async () => {
-  const s = scanner();
-  s.run(`liveScanning = true; cameraStream = {}; frameBlob = async () => ({});
-    detectBlob = async () => {stopLiveScan();}; liveStep = () => {};`);
-  await s.run('captureOnce()');
-  assert.equal(s.run('liveScanning'), false);
+test('resuming camera clears uploaded-image evidence but retains its own captured-still evidence',()=>{
+ const s=scanner();s.run(`tracks.update(${JSON.stringify(frame)},0,true);cameraStream={};sourceKind='image';detectLive=()=>{};startLive();`);
+ assert.equal(s.run('tracks.items.size'),0);
+ s.run(`tracks.update(${JSON.stringify(frame)},0,true);sourceKind='camera-still';startLive();`);
+ assert.equal(s.run('tracks.items.size'),2);
 });
 
-test('BCRS detection uses the same checklist states and retains earlier evidence', () => {
-  const s = scanner();
-  s.run('recordMarkCandidates([{confidence:.95}]); renderMarkCandidates({mark_candidates:[{confidence:.95}]});');
-  const row = s.element('[data-criterion="mark"]');
-  assert.equal(row.classList.contains('pass'), true);
-  assert.match(row.querySelector('small').textContent, /Detected in this frame.*95%/);
-  s.run('renderMarkCandidates({mark_candidates:[]})');
-  assert.equal(row.classList.contains('pass'), true);
-  assert.match(row.querySelector('small').textContent, /earlier frame/);
-  s.run('resetInspection()');
-  assert.equal(row.classList.contains('pass'), false);
+test('camera prefers built-in device and requests landscape without stretching source pixels',()=>{
+ const s=scanner();s.run(`const devices=[{deviceId:'phone',label:'iPhone Camera'},{deviceId:'laptop',label:'FaceTime HD Camera (Built-in)'}];`);
+ assert.equal(s.run('preferredCamera(devices).deviceId'),'laptop');
+ assert.equal(s.run("cameraConstraints('laptop').video.deviceId.exact"),'laptop');
+ assert.equal(s.run("cameraConstraints('laptop').video.aspectRatio.ideal"),16/9);
+ assert.equal(s.run("cameraConstraints('laptop').audio"),false);
+});
+test('live discovery advances one view per update without blocking full sweeps',async()=>{
+ const s=scanner();await Promise.resolve();
+ s.run(`liveScanning=true;liveSession=1;let requested=[];queueDetail=()=>{};
+ $('camera').videoWidth=1920;$('camera').videoHeight=1080;
+ fetch=async url=>{requested.push(url);return {ok:true,json:async()=>({width:1280,height:720,detections:[],inference_ms:20})}};`);
+ await s.run('detectLive(1)');s.advance(100);await s.run('detectLive(1)');s.advance(1001);await s.run('detectLive(1)');
+ assert.match(s.run('requested[0]'),/search=0/);assert.match(s.run('requested[1]'),/search=1/);assert.match(s.run('requested[2]'),/search=2/);
+ assert.doesNotMatch(s.run('requested.join()'),/recover/);
 });
 
-test('reset during still processing discards its old detections and barcode', async () => {
-  const s = scanner();
-  s.run(`showImage = async () => ({});
-    sendFrame = async () => {stopLiveScan(); resetInspection();
-      return {width:100,height:100,detections:[],barcodes:[]};};
-    sendBarcodeFrame = async () => (${JSON.stringify(read)});`);
-  await s.run('detectBlob({}, "Camera capture", true)');
-  assert.equal(s.run('evidence.barcodeCounts.size'), 0);
-  assert.equal(s.run('evidence.images'), 0);
+test('small tracked items get one native focus hint between periodic recoveries',async()=>{
+ const s=scanner();await Promise.resolve();s.advance(200);
+ s.run(`liveScanning=true;liveSession=1;liveTurn=1;queueDetail=()=>{};
+ tracks.update({width:1000,height:1000,detections:[{class_name:'plastic_bottle',confidence:.4,bbox_xyxy:[100,100,300,900]}]},0,true);
+ $('camera').videoWidth=1920;$('camera').videoHeight=1080;
+ let requested;fetch=async url=>{requested=url;return {ok:true,json:async()=>({width:1280,height:720,detections:[],inference_ms:20})}};`);
+ await s.run('detectLive(1)');assert.match(s.run('requested'),/focus=/);assert.doesNotMatch(s.run('requested'),/recover=/);
+});
+
+test('a discovered bottle reuses its successful search context for live tracking',async()=>{
+ const s=scanner();await Promise.resolve();s.advance(200);
+ s.run(`liveScanning=true;liveSession=1;liveTurn=1;queueDetail=()=>{};
+ tracks.update({width:1000,height:1000,detections:[{class_name:'plastic_bottle',confidence:.45,bbox_xyxy:[100,100,300,900],focused_view:true,search_view:19}]},0,true);
+ $('camera').videoWidth=1920;$('camera').videoHeight=1080;
+ let requested;fetch=async url=>{requested=url;return {ok:true,json:async()=>({width:1920,height:1080,detections:[],inference_ms:20})}};`);
+ await s.run('detectLive(1)');assert.match(s.run('requested'),/search=19/);assert.doesNotMatch(s.run('requested'),/focus=/);
 });

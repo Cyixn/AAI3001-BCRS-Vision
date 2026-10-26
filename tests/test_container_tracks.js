@@ -1,0 +1,95 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {ContainerTracks,trackProduct,trackChecklist}=require('../src/bcrs_vision/detector_web/container-tracks.js');
+const frame=(positions,classes=[])=>({width:1000,height:1000,detections:positions.map((box,i)=>({bbox_xyxy:box.map(v=>v*1000),class_name:classes[i]||'plastic_bottle',confidence:.8}))});
+const positions=Array.from({length:5},(_,i)=>[.02+i*.19,.2,.17+i*.19,.8]);
+const decoded=(value,box)=>({barcode:{barcodes:[{type:'EAN_13',value,frame_box:box}],product_matches:[{barcode_type:'EAN_13',barcode:value,container_class:'plastic_bottle',volume_ml:425,name:'Test catalogue'}]}});
+test('five objects keep independent IDs and evidence when detection order reverses',()=>{
+ const ts=new ContainerTracks();ts.update(frame(positions),0);ts.update(frame([...positions].reverse()),100);
+ assert.equal(ts.visible(100).length,5);assert.equal(new Set(ts.visible(100).map(t=>t.colour)).size,5);
+ for(const t of ts.visible(100)){ts.applyDetail(ts.snapshot(t),decoded(String(t.id),t.box),100);ts.applyDetail(ts.snapshot(t),decoded(String(t.id),t.box),200);}
+ ts.update(frame(positions.map(b=>b.map((v,i)=>v+(i%2?0:.005)))),300);
+ for(const t of ts.visible(300))assert.equal(trackProduct(t).code,`EAN_13: ${t.id}`);
+});
+test('a neighbouring barcode cannot set barcode or product evidence',()=>{
+ const ts=new ContainerTracks();ts.update(frame(positions.slice(0,2)),0,true);const t=ts.items.get(1);
+ ts.applyDetail(ts.snapshot(t),{...decoded('neighbour',positions[1]),mark:{marks:[{confidence:.99,frame_box:positions[1]}]}},20,true);
+ assert.equal(t.codes.size,0);assert.equal(t.products.size,0);assert.equal(t.mark,null);
+});
+test('missing object disappears after 3 seconds without donating its results',()=>{
+ const ts=new ContainerTracks();ts.update(frame(positions.slice(0,2)),0,true);const t=ts.items.get(1);
+ ts.applyDetail(ts.snapshot(t),decoded('old',t.box),0,true);
+ ts.update(frame([positions[1]]),1000);assert.equal(ts.visible(1000).find(t=>t.id===1).current,false);
+ ts.update(frame([positions[1]]),3101);assert.equal(ts.items.has(1),false);
+ ts.update(frame(positions.slice(0,2)),3200,true);assert.equal(ts.items.get(3).codes.size,0);
+});
+test('reset, removal, replacement and stale detail versions invalidate delayed evidence',()=>{
+ const ts=new ContainerTracks();ts.update(frame([positions[0]]),0,true);const t=ts.items.get(1),snapshot=ts.snapshot(t);
+ ts.snapshot(t);assert.equal(ts.applyDetail(snapshot,decoded('stale',t.box),100),false);
+ const moved=ts.snapshot(t);ts.update(frame([[.5,.2,.65,.8]]),200,true);
+ assert.equal(ts.applyDetail(moved,decoded('moved',t.box),1000),false);
+ const reset=ts.snapshot(t);ts.clear();assert.equal(ts.applyDetail(reset,decoded('reset',t.box),1100),false);
+});
+test('barcode repeat and volume lookup remain distinct from locating bars',()=>{
+ const ts=new ContainerTracks();ts.update(frame([positions[0]]),0,true);const t=ts.items.get(1);
+ ts.applyDetail(ts.snapshot(t),{barcode:{barcode_regions:[{frame_box:[.05,.6,.1,.7]}]}},10);
+ assert.equal(trackChecklist(t,10)[1].state,'working');assert.equal(trackChecklist(t,10)[2].state,'waiting');
+ ts.applyDetail(ts.snapshot(t),decoded('real',t.box),20);assert.equal(trackProduct(t).code,null);
+ ts.applyDetail(ts.snapshot(t),decoded('real',t.box),30);assert.equal(trackChecklist(t,30)[2].state,'pass');
+});
+test('still condition survives elapsed time; live condition expires and missing items are not current',()=>{
+ const ts=new ContainerTracks();ts.update(frame([positions[0]]),0,true);const t=ts.items.get(1);
+ ts.applyDetail(ts.snapshot(t),{condition:{model:'public',observations:[{label:'intact',confidence:.9}]}},10,true);
+ assert.equal(trackChecklist(t,5000,{still:true})[4].state,'pass');assert.equal(trackChecklist(t,5000)[4].state,'waiting');
+ ts.update(frame([]),5000,true);assert.equal(ts.visible(5000,true)[0].current,false);
+});
+test('weak and one-frame proposals cannot become tracked containers',()=>{
+ const ts=new ContainerTracks();ts.update({width:100,height:100,detections:[{bbox_xyxy:[10,10,90,90],confidence:.19,class_name:'plastic_bottle'}]},0);
+ assert.equal(ts.items.size,0);ts.update(frame([positions[0]]),100);assert.equal(ts.visible(100).length,0);
+});
+
+test('overlapping item boxes cannot both claim the same barcode region',()=>{
+ const ts=new ContainerTracks();ts.update(frame([[.1,.1,.5,.9],[.35,.1,.75,.9]]),0,true);
+ const region=[.39,.65,.44,.72],a=ts.items.get(1),b=ts.items.get(2);
+ ts.applyDetail(ts.snapshot(a),decoded('shared',region),10,true);ts.applyDetail(ts.snapshot(b),decoded('shared',region),10,true);
+ assert.equal(a.codes.size+b.codes.size,1);
+ const ambiguous={barcode:{barcodes:[{type:'EAN_13',value:'unlocalized'}]}};
+ ts.applyDetail(ts.snapshot(a),ambiguous,20,true);assert.equal(a.codes.has('EAN_13: unlocalized'),false);
+});
+
+test('one full bottle and its offset top-half proposal produce one card',()=>{
+ const ts=new ContainerTracks();
+ const f=frame([[.63,.157,.804,.728],[.605,.132,.799,.478]]);
+ f.detections[0].confidence=.75;f.detections[1].confidence=.68;
+ ts.update(f,0,true);assert.equal(ts.visible(0,true).length,1);
+ assert.deepEqual(ts.items.get(1).box,f.detections[0].bbox_xyxy.map(v=>v/1000));
+});
+test('obsolete partial track is removed when a complete bottle view replaces it',()=>{
+ const ts=new ContainerTracks();ts.update(frame([[.605,.132,.799,.478]]),0,true);
+ // Simulate an old duplicate before this fix; ensure its evidence is discarded.
+ const stale=ts.items.get(1);ts.update(frame([[.63,.157,.804,.728]]),50,true);
+ assert.equal(ts.visible(50,true).length,1);assert.equal(ts.items.get(1),stale);
+ ts.items.set(9,{...stale,id:9,box:[.605,.132,.799,.478],codes:new Map([['stale',1]])});
+ ts.update(frame([[.63,.157,.804,.728]]),100,true);
+ assert.equal(ts.items.has(9),false);assert.equal(ts.items.get(1).codes.size,0);
+});
+
+test('brief missed fast frames hold the last measured outline for at most 500 ms',()=>{
+ const ts=new ContainerTracks();ts.update(frame([positions[0]]),0,true);
+ ts.update(frame([]),100);assert.equal(ts.visible(100)[0].current,true);
+ assert.equal(ts.visible(501)[0].current,false);assert.equal(ts.items.get(1).hits,1);
+});
+
+test('barcode-only refresh keeps the recent mark geometry but movement and expiry remove it',()=>{
+ const ts=new ContainerTracks();ts.update(frame([positions[0]]),0,true);const t=ts.items.get(1);
+ const mark={mark:{marks:[{confidence:.61,frame_box:[.05,.65,.1,.7]}]}};
+ ts.applyDetail(ts.snapshot(t),mark,10,true);
+ ts.applyDetail(ts.snapshot(t),decoded('code',[.05,.4,.1,.5]),100,true);
+ assert.equal(t.overlays.filter(r=>r.kind==='mark').length,1);
+ assert.equal(trackChecklist(t,100,{still:true})[3].state,'working');
+ ts.applyDetail(ts.snapshot(t),decoded('code',[.05,.4,.1,.5]),1700,true);
+ assert.equal(t.overlays.filter(r=>r.kind==='mark').length,0);
+ ts.applyDetail(ts.snapshot(t),mark,1800,true);
+ t.box=[.5,.2,.65,.8];ts.applyDetail(ts.snapshot(t),{},1900,true);
+ assert.equal(t.overlays.filter(r=>r.kind==='mark').length,0);
+});

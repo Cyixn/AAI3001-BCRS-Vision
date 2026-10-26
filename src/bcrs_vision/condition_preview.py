@@ -1,0 +1,102 @@
+"""Public-data bottle shape classifier. Experimental, never an eligibility gate."""
+from __future__ import annotations
+
+import io
+import math
+from pathlib import Path
+import threading
+import time
+
+CLASSES = ("intact", "crushed")
+INPUT_SIZE = 192
+
+
+def condition_transform():
+    from torchvision import transforms
+    from PIL import ImageOps
+    return transforms.Compose([
+        transforms.Lambda(lambda image: ImageOps.pad(image.convert("RGB"), (INPUT_SIZE, INPUT_SIZE), color=(128, 128, 128))),
+        transforms.ToTensor(),
+        transforms.Normalize((.485, .456, .406), (.229, .224, .225)),
+    ])
+
+
+def condition_model(pretrained=False):
+    from torchvision.models import mobilenet_v3_small, MobileNet_V3_Small_Weights
+    from torch import nn
+    model = mobilenet_v3_small(weights=MobileNet_V3_Small_Weights.DEFAULT if pretrained else None)
+    model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, len(CLASSES))
+    return model
+
+
+def crop_region(image, region):
+    if (not isinstance(region, (list, tuple)) or len(region) != 4 or not all(isinstance(v, (int, float)) and math.isfinite(v) and 0 <= v <= 1 for v in region)
+            or region[2] <= region[0] or region[3] <= region[1]):
+        raise ValueError("Condition region must be four ordered coordinates from 0 to 1")
+    # Preserve the detected shape; do not expand into faces/background.
+    box = tuple(round(v * (image.width if i % 2 == 0 else image.height)) for i, v in enumerate(region))
+    return image.crop(box)
+
+
+class ConditionPreview:
+    def __init__(self, weights: Path):
+        import torch
+        checkpoint = torch.load(weights, map_location="cpu", weights_only=True)
+        if checkpoint.get("classes") != list(CLASSES) or checkpoint.get("public_only") is not True:
+            raise ValueError("Expected a public-only bottle condition checkpoint")
+        self.model = condition_model()
+        self.model.load_state_dict(checkpoint["state_dict"])
+        self.model.eval()
+        self.transform = condition_transform()
+        self.threshold = float(checkpoint.get("threshold", .8))
+        self.temperature = float(checkpoint.get("temperature", 1))
+        self.model_name = weights.parent.name
+        self.lock = threading.Lock()
+
+    def predict(self, image_bytes: bytes, regions: list[list[float]], classes: list[str]):
+        from PIL import Image, UnidentifiedImageError
+        import torch
+        import numpy as np
+        import cv2
+        if len(regions) != len(classes) or len(regions) > 10:
+            raise ValueError("Pass at most ten matching container regions and classes")
+        try:
+            with Image.open(io.BytesIO(image_bytes)) as source:
+                if source.width * source.height > 50_000_000:
+                    raise ValueError("Image dimensions are outside the supported range")
+                source.load()
+                image = source.convert("RGB")
+        except (UnidentifiedImageError, OSError) as exc:
+            raise ValueError("The uploaded file is not a readable image") from exc
+        started = time.perf_counter()
+        observations, tensors, indices = [], [], []
+        for index, (region, container_class) in enumerate(zip(regions, classes)):
+            crop = crop_region(image, region)
+            item = {"index": index, "region": region, "label": "unclear", "confidence": None}
+            observations.append(item)
+            if container_class != "plastic_bottle":
+                item["reason"] = "Only plastic bottles are supported by this experiment"
+            elif min(crop.size) < 48 or max(crop.size) < 96:
+                item["reason"] = "Bottle is too small in this frame"
+            else:
+                gray = cv2.cvtColor(np.asarray(crop), cv2.COLOR_RGB2GRAY)
+                if gray.std() < 8 or cv2.Laplacian(gray, cv2.CV_64F).var() < 8:
+                    item["reason"] = "Bottle detail is too faint or blurred"
+                else:
+                    # Match the upright presentation of the public training
+                    # crops without changing shape or choosing the best score.
+                    aligned = crop.rotate(90, expand=True) if crop.width > 1.2*crop.height else crop
+                    tensors.append(self.transform(aligned))
+                    indices.append(index)
+        if tensors:
+            with self.lock, torch.inference_mode():
+                probabilities = (self.model(torch.stack(tensors)) / self.temperature).softmax(1).tolist()
+            for index, scores in zip(indices, probabilities):
+                winner = max(range(len(scores)), key=scores.__getitem__)
+                observations[index].update({"label": CLASSES[winner] if scores[winner] >= self.threshold else "unclear",
+                    "predicted_class": CLASSES[winner], "confidence": scores[winner],
+                    "probabilities": dict(zip(CLASSES, scores)),
+                    "reason": "" if scores[winner] >= self.threshold else "Model is uncertain"})
+        return {"observations": observations, "model": self.model_name, "experimental": True,
+                "public_only": True, "scope": "plastic_bottle_shape_not_all_damage",
+                "inference_ms": round((time.perf_counter() - started) * 1000, 1)}

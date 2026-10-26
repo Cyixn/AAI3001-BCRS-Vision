@@ -31,6 +31,15 @@ test("unknown product volume remains unavailable", () => {
   assert.deepEqual(report.not_assessed, ["volume", "empty_state", "damage"]);
 });
 
+test("experimental condition is reported without changing readiness or verifying damage", () => {
+  const condition = {label: "crushed", confidence: .91, experimental: true, public_only: true};
+  const report = buildInspectionReport(sample({condition}), "pilot.pt", "2026-10-08T00:00:00Z");
+  assert.deepEqual(report.experimental_condition, condition);
+  assert.equal(report.condition_model_is_damage_verification, false);
+  assert.equal(report.assessment, "scan_complete");
+  assert.equal(report.official_refund_decision, false);
+});
+
 test("conflicting decoded products keep volume unknown", () => {
   const report = buildInspectionReport(sample({barcodes: new Set([code, "EAN_13: 2"])}), "pilot.pt", "2026-10-07T00:00:00Z");
   assert.equal(report.assessment, "scan_incomplete");

@@ -7,16 +7,18 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from bcrs_vision.detector_app import (
-    UltralyticsDetector, _complete_tile_box, _container_tiles, _analyse_frame, _average_hash, _barcode_matched_detections, _decode_zxing,
+    UltralyticsDetector, _angled_barcode_views, _located_barcode_candidates, _unrotate_polygon, _complete_tile_box, _container_tiles, _analyse_frame, _average_hash, _barcode_matched_detections, _decode_zxing,
     _deduplicate_container_boxes, _exclude_face_boxes, _needs_rotated_view,
-    _barcode_detail, _prefer_face_free_container, _select_refinement_crop, make_handler,
+    _barcode_detail, _discovery_views, _prefer_face_free_container, _select_refinement_crop, make_handler,
 )
 
 
 class FakeDetector:
     model_name = "fake.pt"
 
-    def predict(self, image_bytes, *, fast=False, bulk=False):
+    def predict(self, image_bytes, *, fast=False, bulk=False, focus=None, search=None):
+        self.last_search = search
+        self.last_focus = focus
         self.last_image = image_bytes
         self.last_fast = fast
         self.last_bulk = bulk
@@ -37,6 +39,229 @@ class FakeDetector:
 
 
 class BarcodeAssociationTests(unittest.TestCase):
+    def test_progressive_search_recovers_a_sideways_bottle_with_source_geometry(self):
+        from unittest.mock import patch, Mock
+        from io import BytesIO
+        from PIL import Image
+        detector = UltralyticsDetector.__new__(UltralyticsDetector)
+        detector._confidence=.1; detector._display_confidence=.3
+        detector._device='cpu'; detector._face_detector=None; detector._lock=threading.Lock()
+        empty=SimpleNamespace(boxes=[],names={0:'plastic_bottle'})
+        box=SimpleNamespace(conf=SimpleNamespace(item=lambda:.8), cls=SimpleNamespace(item=lambda:0),
+            xyxy=[SimpleNamespace(tolist=lambda:[100,200,300,900])])
+        found=SimpleNamespace(boxes=[box],names={0:'plastic_bottle'})
+        detector._model=SimpleNamespace(predict=Mock(side_effect=[[empty],[found]]))
+        payload=BytesIO();Image.new('RGB',(1280,720)).save(payload,format='PNG')
+        with patch('bcrs_vision.detector_app._detect_faces',return_value=[]):
+            result=detector.predict(payload.getvalue(),fast=True,bulk=True,search=0)
+        self.assertEqual(detector._model.predict.call_count,2)
+        self.assertEqual(result['detections'][0]['bbox_xyxy'],[380,100,1080,300])
+        self.assertEqual(result['detections'][0]['confidence'],.8)
+        self.assertTrue(result['detections'][0]['focused_view'])
+
+    def test_small_discovery_views_cover_table_and_include_centered_tall_crops(self):
+        views=_discovery_views(2037,1147)
+        self.assertEqual(views[:2],[(90,(0,0,2037,1147)),(270,(0,0,2037,1147))])
+        self.assertIn((0,(1217,200,1733,946)),views)
+        self.assertEqual(len(views),48)
+
+    def test_more_confident_end_fragment_does_not_truncate_complete_bottle(self):
+        whole={'confidence':.63,'bbox_xyxy':[343,166,2035,645]}
+        end={'confidence':.67,'bbox_xyxy':[1070,297,2035,657]}
+        self.assertEqual(_deduplicate_container_boxes([end,whole],merge_fragments=True),[whole])
+
+    def test_wide_scene_proposal_cannot_replace_narrow_individual_bottle(self):
+        bottle={'confidence':.8,'bbox_xyxy':[600,200,800,850]}
+        scene={'confidence':.6,'bbox_xyxy':[0,150,1400,900]}
+        self.assertEqual(_deduplicate_container_boxes([bottle,scene],merge_fragments=True),[bottle])
+
+    def test_sideways_discovery_preserves_full_bottle_and_maps_back_to_source(self):
+        from unittest.mock import patch, Mock
+        from io import BytesIO
+        from PIL import Image
+        views=_discovery_views(1412,796)
+        view=(270,(490,199,1167,597))
+        self.assertIn(view,views)
+        # Both orientation families occur early, rather than separate sweeps.
+        self.assertTrue(any(angle==0 for angle,_ in views[2:12]))
+        self.assertLess(views.index(view),12)
+        detector=UltralyticsDetector.__new__(UltralyticsDetector)
+        detector._confidence=.1;detector._display_confidence=.3;detector._device='cpu'
+        detector._face_detector=None;detector._lock=threading.Lock()
+        empty=SimpleNamespace(boxes=[],names={0:'plastic_bottle'})
+        box=SimpleNamespace(conf=SimpleNamespace(item=lambda:.384),cls=SimpleNamespace(item=lambda:0),
+            xyxy=[SimpleNamespace(tolist=lambda:[91.5,9.5,279.4,632.1])])
+        found=SimpleNamespace(boxes=[box],names=empty.names)
+        detector._model=SimpleNamespace(predict=Mock(side_effect=[[empty],[found]]))
+        payload=BytesIO();Image.new('RGB',(1412,796)).save(payload,format='PNG')
+        with patch('bcrs_vision.detector_app._detect_faces',return_value=[]):
+            result=detector.predict(payload.getvalue(),fast=True,bulk=True,search=views.index(view))
+        self.assertEqual(len(result['detections']),1)
+        self.assertEqual(result['detections'][0]['bbox_xyxy'],[499.5,317.6,1122.1,505.5])
+        self.assertEqual(result['detections'][0]['search_view'],views.index(view))
+        self.assertEqual(detector._model.predict.call_count,2)
+
+    def test_predict_recovers_angled_bottle_before_a_hand_can_win_box_merging(self):
+        from unittest.mock import patch
+        from io import BytesIO
+        from PIL import Image
+        def box(coords, confidence):
+            return SimpleNamespace(conf=SimpleNamespace(item=lambda: confidence),
+                                   cls=SimpleNamespace(item=lambda: 0),
+                                   xyxy=[SimpleNamespace(tolist=lambda: coords)])
+        detector = UltralyticsDetector.__new__(UltralyticsDetector)
+        detector._confidence = .1
+        detector._display_confidence = .1
+        detector._device = "cpu"
+        detector._face_detector = None
+        detector._lock = threading.Lock()
+        hand = box([895, 112, 1215, 687], .32)
+        bottle = box([59, 140, 276, 817], .8)
+        results = [SimpleNamespace(boxes=[b], names={0: "plastic_bottle"}) for b in (hand, bottle)]
+        from unittest.mock import Mock
+        detector._model = SimpleNamespace(predict=Mock(side_effect=[[r] for r in results]))
+        analysis = {"barcodes": [], "barcode_regions": [{
+            "bbox_xyxy": [773, 350, 896, 460], "corners_xy": [
+                [772.8, 392], [803.8, 350.2], [896.2, 418.4], [865.3, 460.3]]}]}
+        payload = BytesIO()
+        Image.new("RGB", (1340, 755)).save(payload, format="PNG")
+        with patch("bcrs_vision.detector_app._analyse_frame", return_value=analysis), \
+             patch("bcrs_vision.detector_app._detect_faces", return_value=[[530, 380, 800, 735]]):
+            result = detector.predict(payload.getvalue(), fast=True)
+        self.assertEqual(detector._model.predict.call_count, 2)
+        self.assertEqual(len(result["detections"]), 1)
+        self.assertEqual(result["detections"][0]["confidence"], .8)
+        self.assertEqual(len(result["detections"][0]["polygon_xy"]), 4)
+        self.assertLess(result["detections"][0]["bbox_xyxy"][0], 400)
+        self.assertEqual(result["barcodes"], [])
+
+    def test_bulk_native_refinement_keeps_real_score_and_source_coordinates(self):
+        from unittest.mock import patch, Mock
+        from io import BytesIO
+        from PIL import Image
+        def box(coords, confidence):
+            return SimpleNamespace(conf=SimpleNamespace(item=lambda: confidence),
+                cls=SimpleNamespace(item=lambda: 0),
+                xyxy=[SimpleNamespace(tolist=lambda: coords)])
+        detector = UltralyticsDetector.__new__(UltralyticsDetector)
+        detector._confidence = .1
+        detector._display_confidence = .1
+        detector._device = "cpu"
+        detector._face_detector = None
+        detector._lock = threading.Lock()
+        results = [SimpleNamespace(boxes=[b], names={0: "plastic_bottle"})
+                   for b in (box([200, 200, 400, 800], .4), box([20, 40, 225, 660], .9))]
+        detector._model = SimpleNamespace(predict=Mock(side_effect=[[r] for r in results]))
+        payload = BytesIO()
+        Image.new("RGB", (1000, 1000)).save(payload, format="PNG")
+        with patch("bcrs_vision.detector_app._discovery_views", return_value=[]), \
+             patch("bcrs_vision.detector_app._analyse_frame", return_value={"barcodes": [], "barcode_regions": []}), \
+             patch("bcrs_vision.detector_app._detect_faces", return_value=[]):
+            result = detector.predict(payload.getvalue(), fast=False, bulk=True)
+        self.assertEqual(detector._model.predict.call_count, 2)
+        self.assertEqual(len(result["detections"]), 1)
+        self.assertEqual(result["detections"][0]["confidence"], .9)
+        self.assertEqual(result["detections"][0]["bbox_xyxy"], [196, 204, 401, 824])
+        self.assertEqual(detector._model.predict.call_args_list[0].kwargs["imgsz"], 960)
+        self.assertEqual(detector._model.predict.call_args_list[1].kwargs["imgsz"], 640)
+
+    def test_quick_bulk_runs_one_detection_pass_without_barcode_work(self):
+        from unittest.mock import patch, Mock
+        from io import BytesIO
+        from PIL import Image
+        detector = UltralyticsDetector.__new__(UltralyticsDetector)
+        detector._confidence = .1
+        detector._display_confidence = .3
+        detector._device = "cpu"
+        detector._face_detector = None
+        detector._lock = threading.Lock()
+        box = SimpleNamespace(conf=SimpleNamespace(item=lambda: .4),
+            cls=SimpleNamespace(item=lambda: 0),
+            xyxy=[SimpleNamespace(tolist=lambda: [200, 100, 400, 700])])
+        detector._model = SimpleNamespace(predict=Mock(return_value=[
+            SimpleNamespace(boxes=[box], names={0: "plastic_bottle"})]))
+        payload = BytesIO()
+        Image.new("RGB", (1280, 720)).save(payload, format="PNG")
+        with patch("bcrs_vision.detector_app._decode_zxing") as decode, \
+             patch("bcrs_vision.detector_app._barcode_regions") as regions, \
+             patch("bcrs_vision.detector_app._detect_faces", return_value=[]):
+            result = detector.predict(payload.getvalue(), fast=True, bulk=True)
+        self.assertEqual(detector._model.predict.call_count, 1)
+        self.assertEqual(len(result["detections"]), 1)
+        decode.assert_not_called()
+        regions.assert_not_called()
+
+    def test_focus_hint_recovers_pixels_only_and_cannot_create_a_fake_detection(self):
+        from unittest.mock import patch, Mock
+        from io import BytesIO
+        from PIL import Image
+        detector = UltralyticsDetector.__new__(UltralyticsDetector)
+        detector._confidence = .1
+        detector._display_confidence = .3
+        detector._device = "cpu"
+        detector._face_detector = None
+        detector._lock = threading.Lock()
+        empty = SimpleNamespace(boxes=[], names={0: "plastic_bottle"})
+        box = SimpleNamespace(conf=SimpleNamespace(item=lambda: .7), cls=SimpleNamespace(item=lambda: 0),
+            xyxy=[SimpleNamespace(tolist=lambda: [15,30,110,460])])
+        found = SimpleNamespace(boxes=[box], names={0: "plastic_bottle"})
+        detector._model = SimpleNamespace(predict=Mock(side_effect=[[empty],[found],[empty],[empty]]))
+        payload = BytesIO()
+        Image.new("RGB", (1000,1000)).save(payload,format="PNG")
+        with patch("bcrs_vision.detector_app._detect_faces", return_value=[]):
+            result=detector.predict(payload.getvalue(),fast=True,bulk=True,focus=[.2,.1,.3,.55])
+            missing=detector.predict(payload.getvalue(),fast=True,bulk=True,focus=[.2,.1,.3,.55])
+        self.assertEqual(len(result["detections"]),1)
+        self.assertEqual(result["detections"][0]["confidence"],.7)
+        self.assertTrue(result["detections"][0]["focused_view"])
+        self.assertEqual(missing["detections"],[])
+
+    def test_nested_partial_tile_detection_does_not_count_twice(self):
+        whole = {"confidence": .75, "bbox_xyxy": [630, 157, 804, 728]}
+        fragment = {"confidence": .68, "bbox_xyxy": [605, 132, 799, 478]}
+        neighbour = {"confidence": .8, "bbox_xyxy": [820, 150, 1000, 730]}
+        self.assertEqual(_deduplicate_container_boxes(
+            [fragment, neighbour, whole], merge_fragments=True), [neighbour, whole])
+        # Significant overlap between separate neighbouring bottles is retained.
+        a = {"confidence": .9, "bbox_xyxy": [100, 100, 300, 700]}
+        b = {"confidence": .8, "bbox_xyxy": [220, 100, 420, 700]}
+        self.assertEqual(_deduplicate_container_boxes([a,b], merge_fragments=True), [a,b])
+
+    def test_weak_hand_proposal_cannot_stop_rotation_recovery(self):
+        hand = {"bbox_xyxy": [895, 112, 1215, 687], "confidence": .32}
+        self.assertTrue(_needs_rotated_view([hand], [], []))
+        self.assertFalse(_needs_rotated_view([{**hand, "confidence": .8}], [], []))
+
+    def test_located_bars_reject_hand_edge_and_keep_bottle_without_decoding(self):
+        region = {"bbox_xyxy": [773, 350, 896, 460]}
+        hand = {"bbox_xyxy": [860, 112, 1215, 687], "confidence": .32}
+        bottle = {"bbox_xyxy": [350, 70, 980, 640], "confidence": .38}
+        self.assertEqual(_located_barcode_candidates([hand, bottle], [region]), [bottle])
+        self.assertEqual(_located_barcode_candidates([hand], [region]), [])
+        self.assertEqual(_located_barcode_candidates([hand, bottle], []), [hand, bottle])
+        self.assertEqual(_located_barcode_candidates([hand, bottle], [region, region]), [hand, bottle])
+
+    def test_diagonal_barcode_guides_both_bottle_directions_only(self):
+        diagonal = {"bbox_xyxy": [770, 350, 900, 460],
+                    "corners_xy": [[770, 390], [800, 350], [900, 420], [870, 460]]}
+        views = _angled_barcode_views([diagonal], 1340, 755)
+        self.assertEqual(len(views), 2)
+        self.assertTrue(all(angle == 315 for angle, _ in views))
+        self.assertLess(views[0][1][1], views[1][1][1])
+        self.assertEqual(_angled_barcode_views([diagonal, diagonal], 1340, 755), [])
+        upright = {"corners_xy": [[770, 350], [800, 350], [800, 460], [770, 460]]}
+        self.assertEqual(_angled_barcode_views([upright], 1340, 755), [])
+        self.assertEqual(_angled_barcode_views([{"bbox_xyxy": diagonal["bbox_xyxy"]}], 1340, 755), [])
+
+    def test_rotated_outline_above_face_is_not_rejected_by_empty_box_corners(self):
+        # The axis-aligned envelope crosses a face; the actual rectangle does not.
+        from bcrs_vision.mark_preview import unrotate_box
+        polygon = _unrotate_polygon([700, 350, 850, 900], 315, 1340, 755)
+        bottle = {"bbox_xyxy": unrotate_box([700, 350, 850, 900], 315, 1340, 755),
+                  "polygon_xy": polygon, "confidence": .38}
+        face = [[580, 420, 800, 730]]
+        self.assertEqual(_exclude_face_boxes([bottle], face, []), [bottle])
+
     def test_batch_tiles_overlap_and_cover_entire_wide_frame(self):
         tiles = _container_tiles(1920, 1080)
         self.assertEqual(tiles, [(0, 0, 1080, 1080), (420, 0, 1500, 1080), (840, 0, 1920, 1080)])
@@ -70,7 +295,8 @@ class BarcodeAssociationTests(unittest.TestCase):
         Image.new("RGB", (1280, 1280)).save(payload, format="PNG")
         analysis = {"barcodes": [{"value": "9336243003951", "bbox_xyxy": [40, 100, 100, 200]}],
                     "barcode_regions": [], "frame_quality": {"usable": True}}
-        with patch("bcrs_vision.detector_app._analyse_frame", return_value=analysis), \
+        with patch("bcrs_vision.detector_app._discovery_views", return_value=[]), \
+             patch("bcrs_vision.detector_app._analyse_frame", return_value=analysis), \
              patch("bcrs_vision.detector_app._detect_faces", return_value=[]):
             self.assertEqual(len(detector.predict(payload.getvalue())["detections"]), 1)
             self.assertEqual(len(detector.predict(payload.getvalue(), bulk=True)["detections"]), 5)
@@ -268,21 +494,48 @@ class DetectorAppTests(unittest.TestCase):
             health = json.load(response)
             self.assertEqual(health["model"], "fake.pt")
             self.assertEqual(health["catalog_products"], 1)
+            self.assertFalse(health["experimental_condition_available"])
         with urlopen(self.base + "/") as response:
             page = response.read()
             self.assertIn(b"Start live scan", page)
-            self.assertIn(b"Scan results", page)
-            self.assertIn(b"Product volume: 150 ml to 3 L", page)
-            self.assertIn(b"Capture high-resolution still", page)
-            self.assertIn(b"amber means a barcode was decoded", page)
+            self.assertIn(b"Tracked items", page)
+            self.assertIn(b"OBJECT REGISTER", page)
+            self.assertIn(b"Capture detail still", page)
+            self.assertIn(b"COLOUR = ITEM", page)
             self.assertNotIn(b"human-assisted", page)
             self.assertNotIn(b'id="human-review"', page)
-            self.assertIn(b"BCRS mark</strong>", page)
-            self.assertIn(b"Save inspection report", page)
+            self.assertIn(b"/container-tracks.js", page)
+            self.assertNotIn(b"Mark model details", page)
+            self.assertNotIn(b'id="mark-test"', page)
+            self.assertIn(b"Export scan", page)
+            self.assertIn(b"Test a cropped bottle photo", page)
+        with urlopen(self.base + "/container-tracks.js") as response:
+            self.assertIn(b"ContainerTracks", response.read())
         with urlopen(self.base + "/inspection-report.js") as response:
             self.assertIn(b"buildInspectionReport", response.read())
         with urlopen(self.base + "/live-boxes.js") as response:
             self.assertIn(b"smoothLiveBox", response.read())
+
+    def test_condition_route_is_independent_from_detector_and_opt_in(self):
+        from urllib.parse import urlencode
+        calls = []
+        class Preview:
+            def predict(self, image, regions, classes):
+                calls.append((image, regions, classes))
+                return {"observations": [{"label": "crushed", "confidence": .9}], "experimental": True}
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.detector, condition_preview=Preview()))
+        worker = threading.Thread(target=server.serve_forever, daemon=True); worker.start()
+        try:
+            query = urlencode({"regions": json.dumps([[.1, .2, .8, .9]]), "classes": json.dumps(["plastic_bottle"])})
+            request = Request(f"http://127.0.0.1:{server.server_port}/api/condition?{query}", data=b"test-image", headers={"Content-Type": "image/jpeg"})
+            with urlopen(request) as response:
+                self.assertEqual(json.load(response)["observations"][0]["label"], "crushed")
+            self.assertEqual(calls, [(b"test-image", [[.1, .2, .8, .9]], ["plastic_bottle"])])
+        finally:
+            server.shutdown(); server.server_close(); worker.join(timeout=2)
+        request = Request(self.base + "/api/condition", data=b"test-image", headers={"Content-Type": "image/jpeg"})
+        with self.assertRaises(HTTPError) as error: urlopen(request)
+        self.assertEqual(error.exception.code, 400)
 
     def test_raw_image_upload_returns_detections(self):
         request = Request(
@@ -348,6 +601,38 @@ class DetectorAppTests(unittest.TestCase):
         with urlopen(request) as response:
             self.assertEqual(json.load(response)["detections"][0]["class_name"], "metal_can")
         self.assertTrue(self.detector.last_fast)
+
+    def test_live_focus_coordinates_are_validated_and_forwarded(self):
+        request = Request(self.base + "/api/detect?mode=live&batch=1&focus=%5B0.1,0.2,0.3,0.9%5D",
+                          data=b"fake jpeg bytes",headers={"Content-Type":"image/jpeg"})
+        with urlopen(request) as response:
+            json.load(response)
+        self.assertEqual(self.detector.last_focus,[.1,.2,.3,.9])
+        for focus in ("[0,0,2,1]","[0,0,NaN,1]","[true,0,1,1]","[0,0,0,1]"):
+            from urllib.parse import quote
+            bad=Request(self.base+"/api/detect?mode=live&batch=1&focus="+quote(focus),
+                        data=b"fake",headers={"Content-Type":"image/jpeg"})
+            with self.assertRaises(HTTPError) as caught:
+                urlopen(bad)
+            self.assertEqual(caught.exception.code,400)
+
+    def test_periodic_live_recovery_uses_the_full_bulk_path(self):
+        request = Request(self.base + "/api/detect?mode=live&batch=1&recover=1",
+                          data=b"fake jpeg bytes", headers={"Content-Type": "image/jpeg"})
+        with urlopen(request) as response:
+            json.load(response)
+        self.assertTrue(self.detector.last_bulk)
+        self.assertFalse(self.detector.last_fast)
+
+    def test_search_view_validation_and_forwarding(self):
+        prefix=self.base+'/api/detect?mode=live&batch=1&search='
+        with urlopen(Request(prefix+'19',data=b'fake',headers={'Content-Type':'image/jpeg'})):
+            pass
+        self.assertEqual(self.detector.last_search,19)
+        for value in ('-1','256','1.5','nan','0&focus=%5B0,0,1,1%5D'):
+            with self.assertRaises(HTTPError) as caught:
+                urlopen(Request(prefix+value,data=b'fake',headers={'Content-Type':'image/jpeg'}))
+            self.assertEqual(caught.exception.code,400)
 
     def test_batch_request_selects_multiple_container_path(self):
         request = Request(self.base + "/api/detect?mode=live&batch=1", data=b"fake jpeg bytes",

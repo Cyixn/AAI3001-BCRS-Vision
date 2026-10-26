@@ -51,6 +51,24 @@ function barcodeOverlays(result) {
   return result.barcodes?.length ? result.barcodes : result.barcode_regions || [];
 }
 
+function recentMarksForFrame(recent, result, now) {
+  if (!recent || now - recent.capturedAt > 600 || recent.width !== result.width || recent.height !== result.height) return [];
+  return recent.marks.filter((mark) => {
+    if (!markBelongsToContainer(mark, result.detections)) return false;
+    const sources = recent.detections.filter(item => markBelongsToContainer(mark, [item]));
+    if (!recent.detections.length) return !result.detections.length;
+    return sources.some(source => result.detections.some(current => {
+      const a = source.bbox_xyxy, b = current.bbox_xyxy;
+      const intersection = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) *
+        Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+      const area = (a[2]-a[0])*(a[3]-a[1]) + (b[2]-b[0])*(b[3]-b[1]) - intersection;
+      return intersection / Math.max(1, area) >= 0.7 &&
+        Math.abs(a[0]+a[2]-b[0]-b[2]) / 2 <= result.width * 0.02 &&
+        Math.abs(a[1]+a[3]-b[1]-b[3]) / 2 <= result.height * 0.02;
+    }));
+  });
+}
+
 function detailLabelPosition(box, size, frame, obstacles) {
   const [x1, y1, x2, y2] = box;
   const [width, height] = size;
@@ -71,5 +89,5 @@ function detailLabelPosition(box, size, frame, obstacles) {
 }
 
 if (typeof module !== "undefined") module.exports = {
-  smoothLiveBox, displayContainerClass, updateContainerType, markBelongsToContainer, barcodeOverlays, detailLabelPosition,
+  smoothLiveBox, displayContainerClass, updateContainerType, markBelongsToContainer, barcodeOverlays, recentMarksForFrame, detailLabelPosition,
 };

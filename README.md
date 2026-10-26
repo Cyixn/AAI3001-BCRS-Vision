@@ -107,7 +107,35 @@ To preview the annotation-to-assessment pipeline using local pilot files:
 bcrs-demo data/annotations/c01-originals-first-pass-unreviewed.jsonl --images-root data
 ```
 
-Use `python` instead of `py` where that is the configured Python launcher. See [Dataset workflow](docs/dataset-workflow.md), [Local pilot preview](docs/local-pilot-demo.md), and [Contributing](CONTRIBUTING.md). The demo requires local private image copies; it does not ship trained models.
+Use `python` instead of `py` where that is the configured Python launcher. See [Dataset workflow](docs/dataset-workflow.md), [Local pilot preview](docs/local-pilot-demo.md), and [Contributing](CONTRIBUTING.md). The manifest-based demo requires local private image copies. The camera scanner includes the selected runtime checkpoints described below.
+
+## Included scanner models
+
+The repository includes the three active `best.pt` checkpoints and the required
+YuNet face-filter asset. A fresh clone does not require copying these files from
+another machine:
+
+| Role | Checkpoint |
+| --- | --- |
+| Bottle/can detector | `runs/detect/pilot50-yolo26n-seed3001/weights/best.pt` |
+| BCRS mark detector | `runs/detect/deposit-mark-oct1-v3-960/weights/best.pt` |
+| Experimental intact/crushed shape classifier | `runs/condition/warp-mobilenet-v1/best.pt` |
+| Face-proposal rejection | `src/bcrs_vision/models/face_detection_yunet_2023mar.onnx` |
+
+Checksums and exact sizes are recorded in [the runtime model manifest](configs/runtime-models.json).
+These selected files are intentionally tracked despite the general model/run
+ignore rules. Raw images, downloaded datasets, caches, optimizer checkpoints and
+unused training runs are not included. Model files retain their upstream model
+and training-data licensing requirements; YuNet's MIT notice is in
+`src/bcrs_vision/models/YUNET_LICENSE.txt`.
+
+Install the inference dependencies with `python -m pip install -e '.[train]'`,
+then follow [the scanner launch instructions](docs/detector-app.md). Use `--device
+cpu` instead of `--device mps` on machines without Apple GPU support. The current
+scanner uses one multi-container workflow, independent per-item checklists and
+an experimental shape classifier; it does not verify empty contents or RVM
+acceptance. Its remaining detection and small-print limitations are documented
+in the scanner notes.
 
 ## Current status
 

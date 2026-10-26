@@ -65,3 +65,16 @@ test("detail labels switch sides at the camera edge", () => {
   const box = [600, 40, 630, 70];
   assert.equal(detailLabelPosition(box, [100, 22], [640, 480], [box]).x, 494);
 });
+
+test('cached marks expire and disappear when the container moves or leaves', () => {
+  const {recentMarksForFrame} = require('../src/bcrs_vision/detector_web/live-boxes.js');
+  const mark = {bbox_xyxy:[750,550,790,590],confidence:.95};
+  const detection = {bbox_xyxy:[700,40,950,650]};
+  const source = {capturedAt:100, width:1280,height:720,marks:[mark],detections:[detection]};
+  const current = {width:1280,height:720,detections:[detection]};
+  assert.deepEqual(recentMarksForFrame(source,current,200),[mark]);
+  assert.deepEqual(recentMarksForFrame(source,current,701),[]);
+  assert.deepEqual(recentMarksForFrame(source,{...current,detections:[]},200),[]);
+  assert.deepEqual(recentMarksForFrame(source,{...current,detections:[{bbox_xyxy:[735,40,985,650]}]},200),[]);
+  assert.deepEqual(recentMarksForFrame(source,{...current,width:1920},200),[]);
+});

@@ -58,9 +58,11 @@ function buildInspectionReport(evidence, modelName, createdAt) {
       best_confidence: evidence.markBestConfidence || 0,
     },
     mark_model_candidate_is_verification: false,
+    experimental_condition: evidence.condition || null,
+    condition_model_is_damage_verification: false,
     last_frame_quality: evidence.lastFrameQuality,
     not_assessed: notAssessed,
-    note: "Automatic camera observations. Emptiness and damage are not assessed.",
+    note: "Automatic camera observations. Experimental bottle shape predictions do not verify all damage or emptiness.",
   };
 }
 

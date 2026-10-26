@@ -40,7 +40,7 @@ def unrotate_box(box: list[float], angle: int, width: int, height: int) -> list[
 
 class MarkPreview:
     def __init__(self, weights: Path, confidence: float = 0.25, input_size: int = 960,
-                 rotated_fallback: bool = False):
+                 rotated_fallback: bool = False, device: str = "cpu"):
         if not weights.is_file():
             raise FileNotFoundError(weights)
         if not 0 < confidence <= 1:
@@ -51,6 +51,7 @@ class MarkPreview:
         self.confidence = confidence
         self.input_size = input_size
         self.rotated_fallback = rotated_fallback
+        self.device = device
         self.name = weights.name
         self.lock = threading.Lock()
 
@@ -67,15 +68,15 @@ class MarkPreview:
         started = time.perf_counter()
         with self.lock:
             result = self.model.predict(image, imgsz=self.input_size, conf=self.confidence,
-                                        device="cpu", verbose=False)[0]
+                                        device=self.device, verbose=False)[0]
             marks = [{"bbox_xyxy": [round(float(x), 1) for x in box.xyxy[0].tolist()],
                       "confidence": round(float(box.conf.item()), 4)}
                      for box in result.boxes]
-            if not marks and self.rotated_fallback:
+            if self.rotated_fallback and max((m['confidence'] for m in marks), default=0) < .75:
                 for angle in (90, 270):
                     rotated = self.model.predict(
                         image.rotate(angle, expand=True), imgsz=960,
-                        conf=max(self.confidence, 0.4), device="cpu", verbose=False,
+                        conf=max(self.confidence, 0.4), device=self.device, verbose=False,
                     )[0]
                     for box in rotated.boxes:
                         mapped = unrotate_box(
@@ -84,6 +85,17 @@ class MarkPreview:
                         marks.append({"bbox_xyxy": [round(x, 1) for x in mapped],
                                       "confidence": round(float(box.conf.item()), 4)})
                 marks.sort(key=lambda item: item["confidence"], reverse=True)
+                # Keep the best observation of a logo after orientation retries.
+                kept = []
+                for mark in marks:
+                    a = mark['bbox_xyxy']
+                    def overlap(prior):
+                        b = prior['bbox_xyxy']
+                        intersection = max(0, min(a[2],b[2])-max(a[0],b[0])) * max(0,min(a[3],b[3])-max(a[1],b[1]))
+                        return intersection / max(1, (a[2]-a[0])*(a[3]-a[1]) + (b[2]-b[0])*(b[3]-b[1])-intersection)
+                    if not any(overlap(p) > .4 for p in kept):
+                        kept.append(mark)
+                marks = kept
         return {"width": width, "height": height,
                 "inference_ms": round(1000 * (time.perf_counter() - started), 1),
                 "marks": marks}

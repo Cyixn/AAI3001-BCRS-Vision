@@ -1,730 +1,363 @@
-const $ = (id) => document.getElementById(id);
-const labels = {plastic_bottle: "Plastic bottle", metal_can: "Metal can"};
-let cameraStream = null;
-let currentObjectUrl = null;
-let liveScanning = false;
-let liveTimer = null;
-let requestInFlight = false;
-let liveSession = 0;
-let lastFullResolutionBarcodeAt = 0;
-let fullResolutionBarcodeInFlight = false;
-let recentFullResolutionBarcode = null;
-let barcodeRegionHint = null;
-let barcodeReaderError = null;
-let modelName = "unknown";
-const batchMode = () => $("scan-mode").value === "batch";
-let liveBoxes = {container: null, barcode: null, mark: null,
-  width: null, height: null};
+"use strict";
+const $ = id => document.getElementById(id);
+const tracks = new ContainerTracks();
+let cameraStream = null, sourceImage = null, sourceUrl = null;
+let liveScanning = false, stillView = false, liveSession = 0, liveTimer = null;
+let detectorPending = false, detailRequest = null, sourceBusy = false;
+let markAvailable = false, conditionAvailable = false, modelName = 'unknown';
+let updateTimes = [], latestFrame = null, conditionOnly = null;
+let sourceKind='none', liveSourceKey='', searchView=0, searchViews=48, liveTurn=0, cameraConnecting=false, activeCameraLabel='Camera';
+const cards = new Map();
+const now = () => performance.now();
+const say = text => { $('message').textContent = text; };
+const sourceSize = source => [source.videoWidth || source.naturalWidth || source.width,
+  source.videoHeight || source.naturalHeight || source.height];
 
-const freshEvidence = () => ({
-  className: null, typeHistory: [], trackedType: null, frames: 0, missed: 0, bestConfidence: 0,
-  hashes: [], barcodes: new Set(), barcodeCounts: new Map(), products: new Map(), lastBox: null, lastFrameQuality: null,
-  mode: "none", images: 0, markSeenFrames: 0, markBestConfidence: 0, barcodeLocated: false
-});
-let evidence = freshEvidence();
-
-function stableProduct() {
-  if (evidence.barcodes.size !== 1) return null;
-  const code = [...evidence.barcodes][0];
-  return evidence.products.get(code) || null;
-}
-
-function trustedContainerClass(detection, result) {
-  if (batchMode()) return displayContainerClass(detection, null);
-  const product = stableProduct();
-  if (product) return displayContainerClass(detection, product);
-  const box = normaliseBox(detection.bbox_xyxy, result.width, result.height);
-  return evidence.mode !== "single_image" && intersectionOverUnion(box, evidence.lastBox) >= 0.25
-    ? evidence.trackedType : displayContainerClass(detection, null);
-}
-
-function setBusy(busy, message = "") {
-  $("file-input").disabled = busy;
-  $("camera-button").disabled = busy;
-  $("capture-button").disabled = busy;
-  if (message) $("message").textContent = message;
-}
-
-function clearObjectUrl() {
-  if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
-  currentObjectUrl = null;
-}
-
-function resetInspection(message = "Ready for one container. Show it to the camera or choose an image.") {
-  evidence = freshEvidence();
-  recentFullResolutionBarcode = null;
-  barcodeRegionHint = null;
-  barcodeReaderError = null;
-  lastFullResolutionBarcodeAt = 0;
-  clearObjectUrl();
-  $("image-title").textContent = "No image selected";
-  $("image-stage").innerHTML = "<p>Choose an image or start the camera.</p>";
-  $("timing").textContent = "—";
-  liveBoxes = {container: null, barcode: null, mark: null,
-    width: null, height: null};
-  $("live-overlay").replaceChildren();
-  $("live-overlay").replaceChildren();
-  updateChecklist();
-  $("message").textContent = message;
-  $("detections").replaceChildren();
-  $("count").textContent = "0";
-  $("frame-quality").textContent = "—";
-  setCriterion("mark", "", "Waiting for a mark");
-}
-
-function hammingHex(left, right) {
-  if (!left || !right || left.length !== right.length) return 64;
-  let distance = 0;
-  for (let index = 0; index < left.length; index += 1) {
-    let value = parseInt(left[index], 16) ^ parseInt(right[index], 16);
-    while (value) { distance += value & 1; value >>= 1; }
-  }
-  return distance;
-}
-
-function intersectionOverUnion(left, right) {
-  if (!left || !right) return 0;
-  const x1 = Math.max(left[0], right[0]);
-  const y1 = Math.max(left[1], right[1]);
-  const x2 = Math.min(left[2], right[2]);
-  const y2 = Math.min(left[3], right[3]);
-  const intersection = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
-  const leftArea = Math.max(0, left[2] - left[0]) * Math.max(0, left[3] - left[1]);
-  const rightArea = Math.max(0, right[2] - right[0]) * Math.max(0, right[3] - right[1]);
-  return intersection / Math.max(1, leftArea + rightArea - intersection);
-}
-
-const normaliseBox = (box, width, height) =>
-  [box[0] / width, box[1] / height, box[2] / width, box[3] / height];
-
-function chooseTrackedDetection(result) {
-  if (!result.detections.length) return null;
-  if (stableProduct() && result.detections.length === 1) return result.detections[0];
-  if (!evidence.className) return result.detections[0];
-  const sameClass = result.detections.filter((item) => item.confidence >= 0.5 && item.class_name === evidence.className);
-  const nearby = result.detections.filter((item) =>
-    intersectionOverUnion(normaliseBox(item.bbox_xyxy, result.width, result.height), evidence.lastBox) >= 0.25);
-  const choices = nearby.length ? nearby : sameClass;
-  if (!choices.length) return null;
-  return choices.sort((a, b) => {
-    const aBox = normaliseBox(a.bbox_xyxy, result.width, result.height);
-    const bBox = normaliseBox(b.bbox_xyxy, result.width, result.height);
-    return intersectionOverUnion(bBox, evidence.lastBox) - intersectionOverUnion(aBox, evidence.lastBox);
-  })[0];
-}
-
-function accumulateEvidence(result) {
-  evidence.images += 1;
-  evidence.barcodeLocated = Boolean(result.barcode_regions?.length);
-  const detection = chooseTrackedDetection(result);
-  const quality = result.frame_quality || {usable: true, reasons: []};
-  evidence.lastFrameQuality = quality;
-  $("frame-quality").textContent = quality.usable
-    ? `Usable · sharpness ${Math.round(quality.blur_score || 0)}`
-    : `Ignored · ${(quality.reasons || []).join(", ").replaceAll("_", " ")}`;
-
-  // A valid decoded barcode is evidence even when the bottle model misses a
-  // frame. This scanner handles one physical container per inspection.
-  if (!result._barcodeEvidenceAlreadyCounted) recordBarcodeEvidence(result);
-  const knownProduct = stableProduct();
-  if (knownProduct) evidence.className = knownProduct.container_class;
-
-  if (!detection) {
-    evidence.missed += 1;
-    updateChecklist();
-    return null;
-  }
-  evidence.missed = 0;
-  const type = updateContainerType(evidence.typeHistory, detection, evidence.trackedType);
-  evidence.typeHistory = type.samples;
-  evidence.trackedType = type.type;
-  if (!knownProduct) evidence.className = type.type || evidence.className || detection.class_name;
-  evidence.lastBox = normaliseBox(detection.bbox_xyxy, result.width, result.height);
-  evidence.bestConfidence = Math.max(evidence.bestConfidence, detection.confidence);
-
-  if (quality.usable) {
-    evidence.frames += 1;
-    const isDistinct = evidence.hashes.every((hash) => hammingHex(hash, detection.appearance_hash) >= 7);
-    if (isDistinct) evidence.hashes.push(detection.appearance_hash);
-  }
-  updateChecklist();
-  return detection;
-}
-
-function recordBarcodeEvidence(result) {
-  const seenThisFrame = new Set((result.barcodes || []).filter((barcode) => barcode.value)
-    .map((barcode) => `${barcode.type}: ${barcode.value}`));
-  for (const code of seenThisFrame) {
-    evidence.barcodeCounts.set(code, (evidence.barcodeCounts.get(code) || 0) + 1);
-  }
-  evidence.barcodes = stableBarcodes(evidence.barcodeCounts, evidence.mode);
-  for (const product of result.product_matches || []) {
-    evidence.products.set(`${product.barcode_type}: ${product.barcode}`, product);
-  }
-}
-
-function setCriterion(name, state, detail) {
-  const item = document.querySelector(`[data-criterion="${name}"]`);
-  if (!item) return;
-  item.classList.remove("pass", "progress", "fail");
-  if (state) item.classList.add(state);
-  item.querySelector(".criterion-icon").textContent = state === "pass" ? "✓" : state === "fail" ? "×" : state === "progress" ? "◔" : "○";
-  item.querySelector("small").textContent = detail;
-}
-
-function updateChecklist() {
-  $("checklist").hidden = batchMode();
-  $("batch-results").hidden = !batchMode();
-  const assessment = assessInspection(evidence);
-  const singleImage = evidence.mode === "single_image";
-  $("reset-button").hidden = evidence.images === 0;
-  $("report-button").disabled = batchMode() || !evidence.className && !evidence.barcodes.size;
-  $("coverage").textContent = singleImage ? `${evidence.images} image${evidence.images === 1 ? "" : "s"}` :
-    evidence.images ? "Live scan" : "Ready to scan";
-  document.querySelector('[data-criterion="container"] strong').textContent = singleImage ? "Container detected" : evidence.missed ? "Container seen earlier" : "Container tracked";
-  const containerReady = singleImage ? Boolean(evidence.className) : evidence.frames >= 3;
-  const containerLabel = stableProduct()
-    ? labels[evidence.className] || evidence.className
-    : evidence.bestConfidence >= 0.5
-      ? labels[evidence.className] || evidence.className
-      : "Container (type uncertain)";
-  setCriterion("container", containerReady ? "pass" : evidence.frames ? "progress" : "",
-    evidence.className
-      ? singleImage
-        ? `${containerLabel} · ${Math.round(evidence.bestConfidence * 100)}% detector box score in this image`
-        : `${containerLabel} · ${Math.min(evidence.frames, 3)}/3 tracking frames · ${Math.round(evidence.bestConfidence * 100)}% best box score${evidence.missed ? " · no matching container in the current frame" : ""}`
-      : singleImage && evidence.images ? "No bottle or can detected in this image" : "Waiting for a bottle or can");
-  const codes = [...evidence.barcodes];
-  setCriterion("barcode", codes.length === 1 ? "pass" : codes.length > 1 || evidence.frames || (singleImage && evidence.images) ? "progress" : "",
-    codes.length > 1 ? `Conflicting repeated reads: ${codes.join(" · ")}. Start next container and scan one at a time.`
-      : codes.length ? `${codes[0]}${singleImage ? "" : " · repeated read"}` : singleImage && evidence.images
-        ? "No barcode decoded from this image; visible bars alone do not confirm a readable code"
-        : barcodeReaderError ? barcodeReaderError
-          : evidence.barcodeCounts.size ? "Barcode decoded; checking for a repeat read"
-          : evidence.barcodeLocated ? "Bars located, but the number has not been decoded"
-            : "Searching with the barcode reader");
-  const product = assessment.product;
-  const classConflict = assessment.classConflict;
-  const volumeReady = assessment.volume !== null && assessment.volume >= 150 && assessment.volume <= 3000;
-  const volumeItem = document.querySelector('[data-criterion="volume"]');
-  volumeItem.classList.toggle("blocked", false);
-  setCriterion("volume", volumeReady ? "pass" : assessment.volume !== null ? "fail" : "",
-    codes.length > 1 ? "Multiple barcodes: volume cannot be linked to one container"
-      : product ? `${product.volume_ml} ml · ${product.name} · team-photo record${classConflict ? " · container class needs review" : ""}`
-          : "Waiting for a decoded barcode number to look up the volume");
-
-}
-
-function downloadInspectionReport() {
-  if (!evidence.className && !evidence.barcodes.size) return;
-  const timestamp = new Date().toISOString();
-  const report = buildInspectionReport(evidence, modelName, timestamp);
-  const blob = new Blob([`${JSON.stringify(report, null, 2)}\n`], {type: "application/json"});
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `bcrs-inspection-${timestamp.replaceAll(":", "-")}.json`;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-async function showImage(blob, title) {
-  clearObjectUrl();
-  currentObjectUrl = URL.createObjectURL(blob);
-  const frame = document.createElement("div");
-  frame.className = "image-frame";
-  const image = document.createElement("img");
-  image.alt = title;
-  image.src = currentObjectUrl;
-  frame.append(image);
-  $("image-stage").replaceChildren(frame);
-  $("image-title").textContent = title;
-  await image.decode();
-  return frame;
-}
-
-function addBox(frame, detection, result, index) {
-  const [x1, y1, x2, y2] = detection.bbox_xyxy;
-  const box = document.createElement("div");
-  const displayClass = trustedContainerClass(detection, result);
-  box.className = `box ${displayClass ? `class-${displayClass === "metal_can" ? 1 : 0}` : "class-unknown"}`;
-  box.style.left = `${100 * x1 / result.width}%`;
-  box.style.top = `${100 * y1 / result.height}%`;
-  box.style.width = `${100 * (x2 - x1) / result.width}%`;
-  box.style.height = `${100 * (y2 - y1) / result.height}%`;
-  const tag = document.createElement("span");
-  const kind = displayClass === "plastic_bottle" ? "Bottle" :
-    displayClass === "metal_can" ? "Can" : "Container";
-  tag.textContent = `${batchMode() ? `${index + 1} · ` : ""}${kind} · ${Math.round(detection.confidence * 100)}%`;
-  if (!batchMode() && stableProduct()) box.setAttribute("aria-label", `${kind} from barcode; ${Math.round(detection.confidence * 100)}% detector box score`);
-  box.append(tag);
-  frame.append(box);
-}
-
-function addBarcodeBox(frame, barcode, result) {
-  if (!barcode.bbox_xyxy) return;
-  const [x1, y1, x2, y2] = barcode.bbox_xyxy;
-  if (![x1, y1, x2, y2].every(Number.isFinite) || x2 <= x1 || y2 <= y1) return;
-  const box = document.createElement("div");
-  box.className = `box barcode-box${barcode.value ? "" : " barcode-reading"}${x2 > result.width * 0.7 ? " label-left" : ""}`;
-  box.style.left = `${100 * x1 / result.width}%`;
-  box.style.top = `${100 * y1 / result.height}%`;
-  box.style.width = `${100 * (x2 - x1) / result.width}%`;
-  box.style.height = `${100 * (y2 - y1) / result.height}%`;
-  const tag = document.createElement("span");
-  tag.textContent = barcode.value ? "Barcode" : "Barcode · reading";
-  box.append(tag);
-  frame.append(box);
-}
-
-function addMarkBox(frame, mark, result) {
-  const [x1, y1, x2, y2] = mark.bbox_xyxy;
-  if (![x1, y1, x2, y2].every(Number.isFinite) || x2 <= x1 || y2 <= y1) return;
-  const box = document.createElement("div");
-  box.className = `box mark-box${x2 > result.width * 0.7 ? " label-left" : ""}`;
-  box.style.left = `${100 * x1 / result.width}%`;
-  box.style.top = `${100 * y1 / result.height}%`;
-  box.style.width = `${100 * (x2 - x1) / result.width}%`;
-  box.style.height = `${100 * (y2 - y1) / result.height}%`;
-  box.setAttribute("aria-label", `BCRS mark · ${Math.round(mark.confidence * 100)}% model confidence`);
-  const tag = document.createElement("span");
-  tag.textContent = `BCRS · ${Math.round(mark.confidence * 100)}%`;
-  box.append(tag);
-  frame.append(box);
-}
-
-function renderMarkCandidates(result) {
-  if (!$("mark-test").checked) {
-    setCriterion("mark", "", "Mark scanning paused");
-    return;
-  }
-  if (result.mark_error) {
-    setCriterion("mark", "progress", result.mark_error);
-    return;
-  }
-  if (result.mark_preview_pending) {
-    setCriterion("mark", evidence.markSeenFrames ? "pass" : "progress", evidence.markSeenFrames
-      ? `Checking this view · candidate seen earlier (best ${Math.round(evidence.markBestConfidence * 100)}%)`
-      : "Checking this view for a mark…");
-    return;
-  }
-  const count = Math.min(1, (result.mark_candidates || []).length);
-  const frameLabel = result.mark_preview_recent ? "in a recent frame" : "in this frame";
-  setCriterion("mark", count || evidence.markSeenFrames ? "pass" : "progress", count
-    ? `Detected ${frameLabel} · ${Math.round((result.mark_candidates[0]?.confidence || 0) * 100)}% model confidence`
-    : evidence.markSeenFrames
-      ? `No box ${frameLabel}; seen in ${evidence.markSeenFrames} earlier frame${evidence.markSeenFrames === 1 ? "" : "s"} (best ${Math.round(evidence.markBestConfidence * 100)}%)`
-      : `Searching for a BCRS mark`);
-}
-
-function recordMarkCandidates(marks) {
-  if (!marks?.length) return;
-  evidence.markSeenFrames += 1;
-  evidence.markBestConfidence = Math.max(evidence.markBestConfidence, marks[0].confidence);
-}
-
-function renderResultCards(result) {
-  $("count").textContent = result.detections.length;
-  if (batchMode()) {
-    $("coverage").textContent = "Batch count";
-    $("batch-count").textContent = `${result.detections.length} container${result.detections.length === 1 ? "" : "s"} detected`;
-    $("batch-detail").textContent = `${result.barcodes?.length || 0} barcode numbers read · ${result.mark_candidates?.length || 0} mark boxes in this frame`;
-  }
-  $("timing").textContent = result.frame_ms
-    ? `${Math.round(result.frame_ms)} ms/frame`
-    : `${result.inference_ms.toFixed(1)} ms model`;
-  const list = $("detections");
-  list.replaceChildren();
-  result.detections.forEach((detection, index) => {
-    const card = document.createElement("article");
-    card.className = "detection";
-    const number = document.createElement("span");
-    const displayClass = trustedContainerClass(detection, result);
-    number.className = `number ${displayClass ? `class-${displayClass === "metal_can" ? 1 : 0}` : "class-unknown"}`;
-    number.textContent = index + 1;
-    const text = document.createElement("div");
-    const name = document.createElement("strong");
-    name.textContent = displayClass
-      ? labels[displayClass] || displayClass.replaceAll("_", " ")
-      : "Container · type uncertain";
-    const confidence = document.createElement("small");
-    confidence.textContent = !batchMode() && stableProduct()
-      ? `Type from decoded product barcode · ${Math.round(detection.confidence * 100)}% detector box score`
-      : !batchMode() && evidence.typeHistory.length > 1 && displayClass === evidence.trackedType
-        ? `Type from recent views · ${Math.round(detection.confidence * 100)}% detector box score`
-      : `${(detection.confidence * 100).toFixed(1)}% detector score`;
-    text.append(name, confidence);
-    card.append(number, text);
-    list.append(card);
-  });
-}
-
-function positionDetailLabels(frame) {
-  const bounds = frame.getBoundingClientRect();
-  const boxes = [...frame.querySelectorAll(".barcode-box, .mark-box")];
-  const rectangles = boxes.map((box) => {
-    const r = box.getBoundingClientRect();
-    return [r.left - bounds.left, r.top - bounds.top, r.right - bounds.left, r.bottom - bounds.top];
-  });
-  const occupied = [...rectangles];
-  boxes.forEach((box, index) => {
-    const tag = box.querySelector("span");
-    const r = tag.getBoundingClientRect();
-    const position = detailLabelPosition(rectangles[index], [r.width, r.height],
-      [bounds.width, bounds.height], occupied);
-    tag.style.right = "auto";
-    tag.style.left = `${position.x - rectangles[index][0]}px`;
-    tag.style.top = `${position.y - rectangles[index][1]}px`;
-    occupied.push(position.rect);
-  });
-}
-
-function renderStatic(frame, result) {
-  result.detections.forEach((detection, index) => addBox(frame, detection, result, index));
-  barcodeOverlays(result).forEach((barcode) => addBarcodeBox(frame, barcode, result));
-  if ($("mark-test").checked) (result.mark_candidates || []).slice(0, batchMode() ? undefined : 1).forEach((mark) => addMarkBox(frame, mark, result));
-  positionDetailLabels(frame);
-  renderResultCards(result);
-  renderMarkCandidates(result);
-}
-
-function renderLive(result, freshFrame = false) {
-  if (liveBoxes.width !== result.width || liveBoxes.height !== result.height) {
-    liveBoxes = {container: null, barcode: null, mark: null,
-      width: result.width, height: result.height};
-  }
-  if (freshFrame) {
-    liveBoxes.container = result.detections.length
-      ? smoothLiveBox(liveBoxes.container, result.detections[0].bbox_xyxy) : null;
-    const barcode = barcodeOverlays(result).find((item) => item.bbox_xyxy);
-    liveBoxes.barcode = barcode
-      ? smoothLiveBox(liveBoxes.barcode, barcode.bbox_xyxy) : null;
-    liveBoxes.mark = result.mark_candidates?.length
-      ? smoothLiveBox(liveBoxes.mark, result.mark_candidates[0].bbox_xyxy) : null;
-  }
-  const withMarks = $("mark-test").checked
-    ? {...result, mark_candidates: batchMode() ? result.mark_candidates || [] : liveBoxes.mark && result.mark_candidates?.length
-      ? [{...result.mark_candidates[0], bbox_xyxy: liveBoxes.mark}] : []}
-    : {...result, mark_candidates: []};
-  const overlay = $("live-overlay");
-  overlay.replaceChildren();
-  withMarks.detections.forEach((detection, index) => addBox(overlay,
-    !batchMode() && index === 0 && liveBoxes.container
-      ? {...detection, bbox_xyxy: liveBoxes.container} : detection, withMarks, index));
-  barcodeOverlays(withMarks).forEach((barcode, index) => addBarcodeBox(overlay,
-    !batchMode() && index === 0 && liveBoxes.barcode
-      ? {...barcode, bbox_xyxy: liveBoxes.barcode} : barcode, withMarks));
-  (withMarks.mark_candidates || []).slice(0, batchMode() ? undefined : 1).forEach((mark) => addMarkBox(overlay, mark, withMarks));
-  positionDetailLabels(overlay);
-  renderResultCards(withMarks);
-  renderMarkCandidates(withMarks);
-}
-
-async function sendFrame(blob, fast = false) {
-  const options = new URLSearchParams();
-  if (fast) options.set("mode", "live");
-  if (batchMode()) options.set("batch", "1");
-  if (!fast && $("mark-test").checked) options.set("mark_test", "1");
-  const url = `/api/detect${options.size ? `?${options}` : ""}`;
-  const response = await fetch(url, {
-    method: "POST", headers: {"Content-Type": blob.type || "image/jpeg"}, body: blob
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
-  return result;
-}
-
-async function sendMarkFrame(blob) {
-  const response = await fetch("/api/mark-preview", {
-    method: "POST", headers: {"Content-Type": blob.type || "image/jpeg"}, body: blob
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
-  return result;
-}
-
-async function sendBarcodeFrame(blob, hint = null) {
-  const options = new URLSearchParams();
-  if (hint) options.set("region", hint.join(","));
-  const response = await fetch(`/api/barcode${options.size ? `?${options}` : ""}`, {
-    method: "POST", headers: {"Content-Type": blob.type || "image/jpeg"}, body: blob
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
-  return result;
-}
-
-async function detectBlob(blob, title, preserveEvidence = false) {
-  if (!blob) return;
-  if (!preserveEvidence) stopLiveScan();
-  if (!preserveEvidence || evidence.mode === "single_image") resetInspection("Running the detector…");
-  const inspectionSession = liveSession;
-  evidence.mode = preserveEvidence ? "camera_session" : "single_image";
-  setBusy(true);
-  $("timing").textContent = "Processing";
+async function requestImage(url, blob) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
   try {
-    const frame = await showImage(blob, title);
-    const [result, detail] = await Promise.all([sendFrame(blob), sendBarcodeFrame(blob).catch((error) => {
-      if (inspectionSession === liveSession) barcodeReaderError = `Barcode reader unavailable: ${error.message}`;
-      return {barcodes: []};
-    })]);
-    if (inspectionSession !== liveSession) return;
-    if (!result.barcodes?.length && detail.barcodes?.length) {
-      result.barcodes = detail.barcodes;
-      result.product_matches = detail.product_matches;
-    }
-    result.mark_candidates = (result.mark_candidates || []).filter((mark) =>
-      markBelongsToContainer(mark, result.detections));
-    if (!batchMode()) {
-      accumulateEvidence(result);
-      recordMarkCandidates(result.mark_candidates);
-    }
-    renderStatic(frame, result);
-    $("message").textContent = batchMode()
-      ? "Batch counted in this image. Barcode numbers are listed only when decoded."
-      : result.detections.length
-      ? preserveEvidence ? "High-resolution frame added to this inspection." : "Single image inspected."
-      : result.barcodes?.length
-        ? "Barcode decoded; no bottle or can met the detector threshold. Keep this one container in view."
-        : "No bottle or barcode was detected in this frame. Try a closer, steadier view.";
-  } catch (error) {
-    $("timing").textContent = "Failed";
-    $("message").textContent = error.message;
-  } finally {
-    setBusy(false);
+    const response = await fetch(url, {method:'POST',headers:{'Content-Type':blob.type},body:blob,signal:controller.signal});
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || 'Analysis request failed');
+    return payload;
+  } finally { clearTimeout(timeout); }
+}
+function canvasBlob(canvas, quality=.94) {
+  return new Promise((resolve,reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Image capture failed')), 'image/jpeg', quality));
+}
+function frameCanvas(source, maxEdge=1280) {
+  const [width,height] = sourceSize(source), scale = Math.min(1,maxEdge/Math.max(width,height));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.round(width*scale); canvas.height=Math.round(height*scale);
+  canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
+  return canvas;
+}
+function itemCrop(source, box) {
+  const [width,height]=sourceSize(source), padX=(box[2]-box[0])*.07, padY=(box[3]-box[1])*.04;
+  const left=Math.max(0,Math.floor((box[0]-padX)*width)), top=Math.max(0,Math.floor((box[1]-padY)*height));
+  const right=Math.min(width,Math.ceil((box[2]+padX)*width)), bottom=Math.min(height,Math.ceil((box[3]+padY)*height));
+  const canvas=document.createElement('canvas'); canvas.width=right-left; canvas.height=bottom-top;
+  canvas.getContext('2d').drawImage(source,left,top,canvas.width,canvas.height,0,0,canvas.width,canvas.height);
+  return {canvas, box:[left/width,top/height,right/width,bottom/height]};
+}
+function mapCropGeometry(result, crop, fields) {
+  if (!result) return result;
+  const width=result.width || crop.canvas.width, height=result.height || crop.canvas.height;
+  const map = b => b.map((v,i) => crop.box[i%2]+v/(i%2?height:width)*(crop.box[i%2+2]-crop.box[i%2]));
+  const copy={...result};
+  for (const field of fields) copy[field]=(result[field]||[]).map(item => ({...item,
+    ...(item.bbox_xyxy ? {frame_box:map(item.bbox_xyxy)} : {})}));
+  return copy;
+}
+async function inspectItem(t, source, session, still=false) {
+  const snapshot=tracks.snapshot(t), crop=itemCrop(source,snapshot.box);
+  t.detailAt=now(); // A moved/rejected crop must still yield the worker to other items.
+  if (crop.canvas.width<16 || crop.canvas.height<16) { t.detailAt=now(); return; }
+  const read=trackProduct(t,still), type=read.product?.container_class || t.type || 'unknown';
+  $('detail-status').textContent=`READ #${String(t.id).padStart(2,'0')}`;
+  const blob=await canvasBlob(crop.canvas,.98);
+  const calls=[['barcode','/api/barcode']];
+  if (markAvailable && (still || !t.mark || now()-t.mark.seenAt>(t.mark.confidence<.75?600:1200))) calls.push(['mark','/api/mark-preview']);
+  if (conditionAvailable && $('condition-test').checked && type==='plastic_bottle' && (still || !t.condition || now()-t.conditionAt>2000)) calls.push(['condition',
+    `/api/condition?regions=${encodeURIComponent('[[0,0,1,1]]')}&classes=${encodeURIComponent(JSON.stringify([type]))}`]);
+  const results=await Promise.allSettled(calls.map(([,url])=>requestImage(url,blob)));
+  if (session!==liveSession) return;
+  const detail={cropPixels:[crop.canvas.width,crop.canvas.height]}, errors=[];
+  results.forEach((r,i)=>{ if (r.status==='fulfilled') detail[calls[i][0]]=r.value;
+    else errors.push(`${calls[i][0]}: ${r.reason.message}`); });
+  detail.barcode=mapCropGeometry(detail.barcode,crop,['barcodes','barcode_regions']);
+  detail.mark=mapCropGeometry(detail.mark,crop,['marks']);
+  detail.error=errors.join(' · ');
+  if (tracks.applyDetail(snapshot,detail,now(),still)) {
+    const thumb=document.createElement('canvas'); thumb.width=60; thumb.height=76;
+    const scale=Math.min(60/crop.canvas.width,76/crop.canvas.height);
+    thumb.getContext('2d').drawImage(crop.canvas,(60-crop.canvas.width*scale)/2,(76-crop.canvas.height*scale)/2,
+      crop.canvas.width*scale,crop.canvas.height*scale);
+    const thumbUrl=URL.createObjectURL(await canvasBlob(thumb,.7));
+    if(session===liveSession && tracks.items.get(t.id)===t){
+      if(t.thumbnail)URL.revokeObjectURL(t.thumbnail);t.thumbnail=thumbUrl;
+    }else URL.revokeObjectURL(thumbUrl);
   }
+  render();
 }
-
-async function startCamera() {
-  try {
-    cameraStream = await navigator.mediaDevices.getUserMedia({
-      video: {facingMode: {ideal: "environment"}, width: {ideal: 1920}, height: {ideal: 1080}},
-      audio: false
-    });
-    $("camera").srcObject = cameraStream;
-    $("camera-panel").hidden = false;
-    $("scan-button").hidden = false;
-    $("capture-button").hidden = false;
-    $("stop-camera-button").hidden = false;
-    $("camera-button").hidden = true;
-    $("message").textContent = "Camera ready. Start live scan and rotate one container slowly.";
-  } catch (error) {
-    $("message").textContent = `Camera unavailable: ${error.message}`;
-  }
-}
-
-function stopLiveScan() {
-  liveScanning = false;
-  liveSession += 1;
-  recentFullResolutionBarcode = null;
-  liveBoxes = {container: null, barcode: null, mark: null,
-    width: null, height: null};
-  $("live-overlay").replaceChildren();
-  clearTimeout(liveTimer);
-  liveTimer = null;
-  $("scan-button").textContent = "Start live scan";
-  $("live-dot").classList.remove("ready");
-  $("live-status-text").textContent = "Camera ready";
-}
-
-function stopCamera() {
-  stopLiveScan();
-  if (cameraStream) cameraStream.getTracks().forEach((track) => track.stop());
-  cameraStream = null;
-  $("camera").srcObject = null;
-  $("camera-panel").hidden = true;
-  $("scan-button").hidden = true;
-  $("capture-button").hidden = true;
-  $("stop-camera-button").hidden = true;
-  $("camera-button").hidden = false;
-}
-
-function frameBlob(fullResolution = false) {
-  return new Promise((resolve) => {
-    const video = $("camera");
-    if (!video.videoWidth) { resolve(null); return; }
-    // Each capture owns its canvas; a full-resolution barcode request can run
-    // alongside the smaller detector frame without changing its pixels.
-    const canvas = document.createElement("canvas");
-    const scale = fullResolution || batchMode() ? 1 : Math.min(1, 1280 / video.videoWidth);
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob(resolve, "image/jpeg", fullResolution ? 0.95 : 0.84);
+function launchDetail(t,source,session,still=false) {
+  const work=inspectItem(t,source,session,still).catch(error=>{
+    if(session===liveSession && tracks.items.has(t.id)) { t.detailError=error.message; t.detailAt=now(); render(); }
   });
+  detailRequest=work;
+  work.finally(()=>{if(detailRequest===work){detailRequest=null; $('detail-status').textContent='IDLE';}});
+  return work;
 }
-
-async function scanFullResolutionBarcode(session) {
-  if (fullResolutionBarcodeInFlight) return;
-  fullResolutionBarcodeInFlight = true;
+function queueDetail(session) {
+  if(detailRequest || session!==liveSession || !liveScanning) return;
+  const candidates=tracks.visible(now()).filter(t=>t.current && now()-t.detailAt>(trackProduct(t).code?1000:250))
+    .sort((a,b)=>a.detailAt-b.detailAt || a.id-b.id);
+  if(candidates.length) launchDetail(candidates[0],$('camera'),session);
+}
+function pauseLive() {
+  liveScanning=false; liveSession++; clearTimeout(liveTimer); liveTimer=null;
+  $('scan-button').textContent='Resume live scan'; $('live-dot').classList.remove('active');
+  $('live-status-text').textContent=cameraStream?'PAUSED':'STANDBY';
+}
+async function detectLive(session) {
+  if(!liveScanning || session!==liveSession) return;
+  if(detectorPending || sourceBusy || !$('camera').videoWidth) {liveTimer=setTimeout(()=>detectLive(session),40);return;}
+  detectorPending=true; let generation=tracks.generation;
   try {
-    const blob = await frameBlob(true);
-    if (!blob || !liveScanning || session !== liveSession) return;
-    const hint = barcodeRegionHint && performance.now() - barcodeRegionHint.receivedAt < 1500
-      ? barcodeRegionHint.box : null;
-    const result = await sendBarcodeFrame(blob, hint);
-    if (!liveScanning || session !== liveSession) return;
-    barcodeReaderError = null;
-    // Count the independent native-pixel read now. Overlay freshness and slow
-    // model responses must not discard a valid number or delay volume lookup.
-    if (!batchMode()) {
-      recordBarcodeEvidence(result);
-      const product = stableProduct();
-      if (product) evidence.className = product.container_class;
-      updateChecklist();
-    }
-    recentFullResolutionBarcode = {...result, receivedAt: performance.now(), counted: !batchMode()};
-  } catch (error) {
-    if (liveScanning && session === liveSession) {
-      barcodeReaderError = `Barcode reader unavailable: ${error.message}`;
-      updateChecklist();
-    }
-  } finally {
-    fullResolutionBarcodeInFlight = false;
-  }
+    const dimensions=sourceSize($('camera')), key=dimensions.join('x');
+    if(liveSourceKey && key!==liveSourceKey){clearTracks();generation=tracks.generation;}
+    liveSourceKey=key;
+    $('source-resolution').textContent=dimensions.join(' × ');
+    $('camera-source-note').textContent=`${activeCameraLabel} · ${dimensions[0]>=dimensions[1]?'landscape':'portrait'} · ${dimensions.join(' × ')}`;
+    $('camera-frame').style.setProperty('--source-ratio',dimensions[0]/dimensions[1]);
+    const blob=await canvasBlob(frameCanvas($('camera'),1920),.94);
+    const focus=tracks.visible(now()).filter(t=>!t.current || t.score<.6 || t.detection.focused_view)
+      .sort((a,b)=>(a.focusAt || 0)-(b.focusAt || 0))[0];
+    // One extra view per frame: alternate discovery with native item tracking.
+    // Avoid periodic long sweeps freezing all boxes together.
+    const useFocus=focus && liveTurn++%2===1;
+    if(useFocus)focus.focusAt=now();
+    const extra=useFocus?(focus.detection.search_view!=null?`&search=${focus.detection.search_view}`:
+      `&focus=${encodeURIComponent(JSON.stringify(focus.box))}`):`&search=${searchView++%searchViews}`;
+    const result=await requestImage(`/api/detect?mode=live&batch=1${extra}`,blob);
+    if(session!==liveSession || generation!==tracks.generation) return;
+    if(sourceSize($('camera')).some((value,i)=>value!==dimensions[i])){clearTracks();return;}
+    latestFrame=result; tracks.update(result,now());
+    if(result.search_views)searchViews=result.search_views;
+    updateTimes.push(now()); updateTimes=updateTimes.filter(time=>now()-time<2000);
+    $('update-rate').textContent=updateTimes.length>1 ? `${((updateTimes.length-1)*1000/(updateTimes.at(-1)-updateTimes[0])).toFixed(1)} Hz`:'—';
+    $('timing').textContent=`${Math.round(result.inference_ms)} ms/frame`;
+    render(); queueDetail(session);
+  } catch(error) {if(session===liveSession) say(error.message);}
+  finally {detectorPending=false; if(liveScanning && session===liveSession) liveTimer=setTimeout(()=>detectLive(session),0);}
 }
-
-function addRecentFullResolutionBarcode(result) {
-  const recent = recentFullResolutionBarcode;
-  if (result.barcodes?.length || !recent || performance.now() - recent.receivedAt > 650) return;
-  const sx = result.width / recent.width;
-  const sy = result.height / recent.height;
-  result.barcodes = recent.barcodes.map((item) => ({...item,
-    bbox_xyxy: item.bbox_xyxy?.map((value, index) => value * (index % 2 ? sy : sx))}));
-  result.barcode_regions = (recent.barcode_regions || []).map((item) => ({...item,
-    bbox_xyxy: item.bbox_xyxy.map((value, index) => value * (index % 2 ? sy : sx))}));
-  result.product_matches = recent.product_matches || [];
-  result._barcodeEvidenceAlreadyCounted = recent.counted;
-  recent.counted = true;
+function startLive() {
+  if(!cameraStream || sourceBusy) return;
+  if(sourceKind==='image' || sourceKind==='condition')clearTracks();
+  sourceKind='camera';
+  for(const t of tracks.items.values())t.lastSeen=now();
+  sourceImage=null; conditionOnly=null; stillView=false; liveScanning=true; liveSession++; updateTimes=[]; searchView=0;liveTurn=0;
+  $('image-stage').hidden=true; $('camera-panel').hidden=false;
+  $('image-title').textContent='Camera / live'; $('scan-button').textContent='Pause live scan';
+  $('live-dot').classList.add('active'); $('live-status-text').textContent='LIVE';
+  say('Each colour is one item. Cards disappear 3 seconds after the item leaves view.');
+  detectLive(liveSession);
 }
-
-async function liveStep() {
-  if (!liveScanning || requestInFlight) return;
-  requestInFlight = true;
-  const session = liveSession;
-  const started = performance.now();
+function preferredCamera(devices) {
+  return devices.find(d=>/facetime|macbook.*camera|built.?in|integrated|internal/i.test(d.label) && !/iphone|continuity/i.test(d.label));
+}
+async function refreshCameras(activeId='') {
+  if(!navigator.mediaDevices?.enumerateDevices)return [];
+  const devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+  const select=$('camera-select'), selected=activeId || select.value;
+  const automatic=element('option','','Automatic · prefer built-in');automatic.value='';
+  const choices=devices.map((d,i)=>{const option=element('option','',d.label || `Camera ${i+1}`);option.value=d.deviceId;return option;});
+  select.replaceChildren(automatic,...choices);
+  select.value=devices.some(d=>d.deviceId===selected)?selected:'';
+  return devices;
+}
+function cameraConstraints(deviceId='') {
+  return {video:{width:{ideal:3840},height:{ideal:2160},aspectRatio:{ideal:16/9},frameRate:{ideal:30},
+    ...(deviceId?{deviceId:{exact:deviceId}}:{})},audio:false};
+}
+async function connectCamera() {
+  if(cameraConnecting || sourceBusy)return;
+  cameraConnecting=true;$('camera-select').disabled=true;$('camera-button').disabled=true;
+  const previous=cameraStream, wasLive=liveScanning;pauseLive();let opened=null;
   try {
-    const blob = await frameBlob();
-    if (!blob) return;
-    if (performance.now() - lastFullResolutionBarcodeAt >= 900) {
-      lastFullResolutionBarcodeAt = performance.now();
-      void scanFullResolutionBarcode(session);
+    const requested=$('camera-select').value || '', devices=await refreshCameras();
+    let deviceId=requested || preferredCamera(devices)?.deviceId || '';
+    opened=await navigator.mediaDevices.getUserMedia(cameraConstraints(deviceId));
+    // Labels may be hidden until permission is granted. Once available, prefer
+    // the laptop camera rather than a browser-default Continuity Camera.
+    const available=await refreshCameras(), builtIn=preferredCamera(available);
+    if(!requested && builtIn && opened.getVideoTracks()[0].getSettings().deviceId!==builtIn.deviceId){
+      opened.getTracks().forEach(track=>track.stop());opened=null;
+      opened=await navigator.mediaDevices.getUserMedia(cameraConstraints(builtIn.deviceId));
     }
-    const markPromise = $("mark-test").checked
-      ? sendMarkFrame(blob).catch((error) => ({marks: [], mark_error: `Mark scan: ${error.message}`}))
-      : Promise.resolve({marks: []});
-    const [result, markResult] = await Promise.all([sendFrame(blob, true), markPromise]);
-    if (!liveScanning || session !== liveSession) return;
-    const region = barcodeOverlays(result)[0]?.bbox_xyxy;
-    if (region && !batchMode()) barcodeRegionHint = {
-      box: normaliseBox(region, result.width, result.height), receivedAt: performance.now()
-    };
-    addRecentFullResolutionBarcode(result);
-    result.mark_candidates = $("mark-test").checked
-      ? (markResult.marks || []).filter((mark) => markBelongsToContainer(mark, result.detections))
-      : [];
-    if (markResult.mark_error) result.mark_error = markResult.mark_error;
-    result.frame_ms = performance.now() - started;
-    if (!batchMode()) {
-      accumulateEvidence(result);
-      recordMarkCandidates(result.mark_candidates);
-    }
-    renderLive(result, true);
-    $("live-status-text").textContent = `Camera live · boxes ~${Math.round(1000 / result.frame_ms)} updates/s`;
-    $("message").textContent = batchMode()
-      ? "Counting the containers visible in this frame. Space them apart so their outlines do not overlap."
-      : result.detections.length
-      ? "Tracking one container. Rotate it slowly to collect new views."
-      : result.barcodes?.length
-        ? "Barcode decoded. Bottle or can not detected in this frame; evidence was retained."
-        : evidence.frames || evidence.barcodes.size
-          ? "Container temporarily out of view; evidence retained. Reset before showing a different container."
-          : "Searching for a bottle, can, or readable barcode…";
-  } catch (error) {
-    $("message").textContent = `Live scan error: ${error.message}`;
-    stopLiveScan();
-  } finally {
-    requestInFlight = false;
-    if (liveScanning) liveTimer = setTimeout(liveStep, 0);
+    cameraStream=opened;
+    const video=$('camera'); video.srcObject=cameraStream;
+    await video.play();
+    if(!video.videoWidth) await new Promise(resolve=>video.addEventListener('loadedmetadata',resolve,{once:true}));
+    previous?.getTracks().forEach(track=>track.stop());
+    const track=opened.getVideoTracks()[0];activeCameraLabel=track.label || 'Camera';await refreshCameras(track.getSettings().deviceId);
+    $('camera-source-note').textContent=`${track.label || 'Camera'} · ${video.videoWidth>=video.videoHeight?'landscape':'portrait'} · ${video.videoWidth} × ${video.videoHeight}`;
+    $('source-resolution').textContent=`${video.videoWidth} × ${video.videoHeight}`;
+    $('camera-frame').style.setProperty('--source-ratio',video.videoWidth/video.videoHeight);
+    $('camera-button').hidden=true; $('scan-button').hidden=false; $('capture-button').hidden=false; $('stop-camera-button').hidden=false;
+    clearTracks(); liveSourceKey=''; startLive();
+  } catch(error){
+    opened?.getTracks().forEach(track=>track.stop());cameraStream=previous;
+    if(previous){$('camera').srcObject=previous;await $('camera').play();if(wasLive)startLive();}
+    say(`Camera unavailable: ${error.message}`);
+  }finally{cameraConnecting=false;$('camera-select').disabled=false;$('camera-button').disabled=false;}
+}
+function disconnectCamera() {
+  pauseLive(); cameraStream?.getTracks().forEach(track=>track.stop()); cameraStream=null; $('camera').srcObject=null;
+  $('camera-button').hidden=false; $('scan-button').hidden=true; $('capture-button').hidden=true; $('stop-camera-button').hidden=true;
+  $('live-status-text').textContent='DISCONNECTED';
+  if(!sourceImage){
+    $('camera-panel').hidden=true;$('image-stage').hidden=false;
+    const offline=element('div','empty-feed');offline.append(element('span','reticle','＋'),element('strong','','Camera disconnected'));
+    $('image-stage').replaceChildren(offline);$('image-title').textContent='Camera / offline';
+    for(const t of tracks.items.values()){t.seenInLatest=false;t.current=false;}
+  }
+  // Freeze the last observations for review; fresh camera connections start new tracks.
+  stillView=true; render();
+}
+function clearTracks() {
+  for(const t of tracks.items.values())if(t.thumbnail)URL.revokeObjectURL(t.thumbnail);
+  tracks.clear(); cards.clear(); conditionOnly=null; latestFrame=null;
+  $('track-list').replaceChildren(); $('live-overlay').replaceChildren();
+  document.getElementById('still-overlay')?.replaceChildren(); render();
+  say('Tracks cleared. New items get new IDs.');
+}
+function element(tag,className,text) {
+  const el=document.createElement(tag); if(className) el.className=className;
+  if(text!==undefined) el.textContent=text; return el;
+}
+function createCard(t) {
+  const card=element('article','track-card'); card.dataset.trackId=t.id; card.style.setProperty('--track-colour',t.colour);
+  const head=element('div','track-head'), thumb=element('img','track-thumb'); thumb.alt='Container crop'; thumb.hidden=true;
+  const identity=element('div','track-identity'), id=element('span','track-id',`ITEM ${String(t.id).padStart(2,'0')}`);
+  const title=element('h3','','Container'), summary=element('span','track-progress'); identity.append(id,title); head.append(thumb,identity,summary);
+  const list=element('div','item-checks'), rows=Array.from({length:5},()=>{
+    const row=element('div','item-check'), icon=element('span','check-icon'), text=element('div','check-text');
+    const name=element('strong'), detail=element('small'); text.append(name,detail); row.append(icon,text); list.append(row);
+    return {row,icon,name,detail};
+  });
+  const foot=element('div','track-foot'); card.append(head,list,foot); $('track-list').append(card);
+  return {card,thumb,title,summary,rows,foot};
+}
+function updateCard(t,time) {
+  let c=cards.get(t.id); if(!c){c=createCard(t);cards.set(t.id,c);}
+  const read=trackProduct(t,stillView),type=read.product?.container_class || t.type;
+  c.card.classList.toggle('absent',!t.current);
+  c.title.textContent=type==='plastic_bottle'?'Plastic bottle':type==='metal_can'?'Metal can':'Container · type uncertain';
+  if(t.thumbnail){c.thumb.hidden=false;if(c.thumb.getAttribute('src')!==t.thumbnail)c.thumb.src=t.thumbnail;}
+  const checks=trackChecklist(t,time,{still:stillView,markAvailable,conditionAvailable,conditionEnabled:$('condition-test').checked});
+  checks.forEach((check,i)=>{const row=c.rows[i];row.row.className=`item-check ${check.state}`;
+    row.icon.textContent=check.state==='pass'?'✓':check.state==='fail'?'×':check.state==='warn'?'!':check.state==='working'?'◌':'○';
+    row.name.textContent=check.name;row.detail.textContent=check.detail;});
+  c.summary.textContent=`${checks.filter(check=>check.state==='pass').length}/5`;
+  c.foot.textContent=t.detailError?`DETAIL ERROR · ${t.detailError}`:!t.current?`LEAVING · ${Math.max(0,(tracks.absenceMs-time+t.lastSeen)/1000).toFixed(1)} s`:
+    t.cropPixels?`CROP ${t.cropPixels.join(' × ')} px · ${read.product?'LOCAL CATALOGUE':'NATIVE DETAIL'}`:'QUEUED FOR DETAIL';
+}
+function outline(overlay,box,colour,kind='container',polygon=null) {
+  if(!box || box[2]<=box[0] || box[3]<=box[1]) return;
+  const node=element('div',`container-outline${kind==='reading'?' detail-reading':kind==='mark'?' detail-mark':kind==='barcode'?' detail-barcode':''}`);
+  node.style.borderColor=colour; node.style.setProperty('--track-colour',colour);
+  if(polygon && kind==='container') {
+    node.classList.add('oriented');node.style.inset='0';
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('preserveAspectRatio','none');
+    const shape=document.createElementNS('http://www.w3.org/2000/svg','polygon');shape.setAttribute('points',polygon.map(p=>p.map(v=>v*100).join(',')).join(' '));
+    shape.setAttribute('fill','none');shape.setAttribute('stroke',colour);shape.setAttribute('vector-effect','non-scaling-stroke');svg.append(shape);node.append(svg);
+  } else {
+    Object.assign(node.style,{left:`${box[0]*100}%`,top:`${box[1]*100}%`,width:`${(box[2]-box[0])*100}%`,height:`${(box[3]-box[1])*100}%`});
+  }
+  overlay.append(node);
+}
+function render() {
+  const time=now(); if(liveScanning) tracks.expire(time);
+  const items=tracks.visible(time,stillView || !liveScanning);
+  const inView=items.filter(t=>t.current);
+  $('count').textContent=String(inView.length).padStart(2,'0'); $('tracked-count').textContent=String(items.length).padStart(2,'0');
+  $('register-count').textContent=items.length; $('report-button').disabled=!items.length && !conditionOnly;
+  const ids=new Set(items.map(t=>t.id));
+  for(const [id,c] of cards) if(!ids.has(id)){if(c.thumb.src)URL.revokeObjectURL(c.thumb.src);c.card.remove();cards.delete(id);}
+  $('track-list').querySelector('.empty-register')?.remove();
+  for(const t of items) updateCard(t,time);
+  if(!items.length && !conditionOnly) {
+    const empty=element('div','empty-register'); empty.append(element('span','','01 —'),element('strong','','No containers tracked'),
+      element('p','','Show bottles or cans with labels facing the camera.'));$('track-list').append(empty);
+  }
+  for(const overlay of [$('live-overlay'),$('still-overlay')].filter(Boolean)) {
+    overlay.replaceChildren();
+    for(const t of inView){outline(overlay,t.box,t.colour,'container',t.polygon);
+      for(const region of t.overlays)
+        if(stillView || time-region.at<1600 && trackIoU(t.box,region.containerBox)>.65)
+          outline(overlay,region.box,t.colour,region.kind);}
   }
 }
-
-function toggleLiveScan() {
-  if (liveScanning) { stopLiveScan(); return; }
-  if (evidence.mode === "single_image" || !evidence.frames && !evidence.barcodes.size) {
-    resetInspection("Live scan started. Keep one container in view.");
-  }
-  evidence.mode = "live";
-  liveScanning = true;
-  liveSession += 1;
-  $("scan-button").textContent = "Pause live scan";
-  $("live-dot").classList.add("ready");
-  $("live-status-text").textContent = "Scanning continuously";
-  liveStep();
+function showImage(image,title) {
+  sourceImage=image; stillView=true; $('camera-panel').hidden=true;
+  const [width,height]=sourceSize(image);$('image-stage').style.setProperty('--source-ratio',width/height); $('image-stage').hidden=false;
+  $('image-stage').replaceChildren(image,element('div','overlay')); $('image-stage').lastChild.id='still-overlay';
+  $('image-title').textContent=title; $('live-status-text').textContent='STILL';
+  $('source-resolution').textContent=sourceSize(image).join(' × ');
 }
-
-async function captureOnce() {
-  const resume = liveScanning;
-  stopLiveScan();
-  const session = liveSession;
+async function imageFromBlob(blob) {
+  const image=new Image(), url=URL.createObjectURL(blob);
+  try{image.src=url;await image.decode();}catch(error){URL.revokeObjectURL(url);throw error;}
+  if(sourceUrl)URL.revokeObjectURL(sourceUrl);sourceUrl=url;return image;
+}
+async function analyseStill(blob,{fresh=true,title='Image / detail'}={}) {
+  sourceBusy=true; pauseLive(); const session=liveSession;
+  $('capture-button').disabled=true; $('file-input').disabled=true; $('camera-button').disabled=true;
   try {
-    const blob = await frameBlob(true);
-    if (blob && session === liveSession) await detectBlob(blob, "Camera capture", true);
-  } finally {
-    // Respect a stop/reset made while the still was being processed.
-    if (resume && session === liveSession && cameraStream) toggleLiveScan();
-  }
-}
-
-async function checkHealth() {
-  try {
-    const response = await fetch("/api/health");
-    const health = await response.json();
-    if (!response.ok) throw new Error("not ready");
-    $("ready-dot").classList.add("ready");
-    modelName = health.model;
-    $("model-status").textContent = `${health.model} ready`;
-    $("mark-test").disabled = !health.experimental_mark_available;
-    $("mark-test").checked = Boolean(health.experimental_mark_available);
-    $("mark-test-results").hidden = !health.experimental_mark_available;
-    if (!health.experimental_mark_available) {
-      $("mark-test").title = "Start the scanner with --mark-weights to test candidate boxes";
+    if(fresh)clearTracks();
+    const generation=tracks.generation;
+    const image=await imageFromBlob(blob); if(session!==liveSession || generation!==tracks.generation)return;
+    sourceKind=fresh?'image':'camera-still';
+    showImage(image,title);say('Inspecting each container at the image’s original resolution…');
+    const result=await requestImage('/api/detect?batch=1',blob);if(session!==liveSession || generation!==tracks.generation)return;
+    latestFrame=result;tracks.update(result,now(),true);$('timing').textContent=`${Math.round(result.inference_ms)} ms/frame`;render();
+    // Let a previous live crop finish before scheduling this still; its session cannot apply.
+    if(detailRequest)await detailRequest;
+    for(const t of tracks.visible(now(),true)) {
+      if(session!==liveSession || generation!==tracks.generation)return;
+      // Only inspect items found in this capture, never retained absent items.
+      if(!t.seenInLatest)continue;
+      await launchDetail(t,image,session,true);
     }
-  } catch {
-    $("model-status").textContent = "Detector unavailable";
-  }
+    if(session===liveSession)say('Still analysed. Resume the live scan to continue tracking.');
+  } catch(error){if(session===liveSession)say(error.message);}
+  finally{sourceBusy=false;$('capture-button').disabled=false;$('file-input').disabled=false;$('camera-button').disabled=false;render();}
 }
-
-$("file-input").addEventListener("change", (event) => {
-  const file = event.target.files[0];
-  if (file) detectBlob(file, file.name);
-  event.target.value = "";
-});
-$("scan-mode").addEventListener("change", () => {
-  stopLiveScan();
-  resetInspection(batchMode() ? "Show the group, then start scanning to count containers." : "Ready to scan one container.");
-  $("session-note").textContent = batchMode()
-    ? "Batch count shows all current container detections. Use One container for a barcode number and product volume."
-    : "The scan keeps evidence across frames. Use Start next container when you switch bottles. A decoded barcode number is needed for the product volume.";
-});
-$("camera-button").addEventListener("click", startCamera);
-$("scan-button").addEventListener("click", toggleLiveScan);
-$("capture-button").addEventListener("click", captureOnce);
-$("stop-camera-button").addEventListener("click", stopCamera);
-$("reset-button").addEventListener("click", () => {
-  stopLiveScan();
-  resetInspection("Ready for the next container. Show it alone, then start live scan.");
-});
-$("report-button").addEventListener("click", downloadInspectionReport);
-$("mark-test").addEventListener("change", () => {
-  liveBoxes.mark = null;
-  if (!$("mark-test").checked) {
-    document.querySelectorAll(".mark-box").forEach((box) => box.remove());
-  }
-  setCriterion("mark", "", $("mark-test").checked ? "Checking the next frame" : "Mark scanning paused");
-});
-window.addEventListener("beforeunload", () => { stopCamera(); clearObjectUrl(); });
-resetInspection("Detections will appear here.");
-checkHealth();
+async function captureStill() {
+  if(!cameraStream || sourceBusy || !$('camera').videoWidth)return;
+  const blob=await canvasBlob(frameCanvas($('camera'),Infinity),.98);
+  await analyseStill(blob,{fresh:false,title:'Camera / captured detail'});
+}
+async function testConditionPhoto(blob) {
+  sourceBusy=true; pauseLive();clearTracks();const session=liveSession, generation=tracks.generation;
+  try {
+    const image=await imageFromBlob(blob);if(session!==liveSession || generation!==tracks.generation)return;sourceKind='condition';showImage(image,'Bottle shape / isolated test');
+    const result=await requestImage(`/api/condition?regions=${encodeURIComponent('[[0,0,1,1]]')}&classes=${encodeURIComponent('["plastic_bottle"]')}`,blob);
+    if(session!==liveSession || generation!==tracks.generation)return;
+    conditionOnly=result;render();
+    const card=element('article','track-card');card.style.setProperty('--track-colour',TRACK_COLOURS[0]);
+    card.append(element('h3','','Bottle shape · isolated test'));
+    const item=result.observations?.[0];
+    card.append(element('p','message',item?`${item.label} · ${Math.round((item.confidence||0)*100)}% model score`:'No result'));
+    card.append(element('p','detail-note',item?.reason || 'Experimental. Container, barcode, volume and mark were not assessed.'));
+    $('track-list').replaceChildren(card);say('Shape-only photo test. This does not verify a container or its label.');
+  }catch(error){if(session===liveSession)say(error.message);}finally{sourceBusy=false;}
+}
+function exportScan() {
+  const report={schema_version:2,created_at:new Date().toISOString(),model:modelName,source_pixels:$('source-resolution').textContent,
+    acceptance_verified:false,emptiness_verified:false,condition_experimental:true,condition_photo_test:conditionOnly,
+    items:tracks.visible(now(),stillView || !liveScanning).map(t=>({id:t.id,colour:t.colour,in_view:t.current,bbox:t.box,
+      type:t.type,detector_score:t.score,barcode_reads:Object.fromEntries(t.codes),product:trackProduct(t,stillView).product,
+      bcrs_mark:t.mark,bottle_shape:t.condition,checks:trackChecklist(t,now(),{still:stillView,markAvailable,conditionAvailable,conditionEnabled:$('condition-test').checked})}))};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),link=element('a');
+  link.href=url;link.download=`bcrs-scan-${Date.now()}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+$('camera-button').addEventListener('click',connectCamera);
+$('camera-select').addEventListener('change',()=>{if(cameraStream)connectCamera();});
+if(typeof navigator!=='undefined')refreshCameras().catch(()=>{});
+$('scan-button').addEventListener('click',()=>liveScanning?pauseLive():startLive());
+$('stop-camera-button').addEventListener('click',disconnectCamera);
+$('capture-button').addEventListener('click',captureStill);
+$('reset-button').addEventListener('click',clearTracks);
+$('report-button').addEventListener('click',exportScan);
+$('condition-test').addEventListener('change',render);
+$('file-input').addEventListener('change',async event=>{const file=event.target.files[0];if(file){await analyseStill(file);}event.target.value='';});
+$('condition-photo').addEventListener('change',async event=>{const file=event.target.files[0];if(file)await testConditionPhoto(file);event.target.value='';});
+setInterval(()=>{if(liveScanning)render();},250);
+fetch('/api/health').then(response=>response.json()).then(health=>{
+  modelName=health.model;markAvailable=Boolean(health.experimental_mark_available);conditionAvailable=Boolean(health.experimental_condition_available);
+  $('model-status').textContent=health.status==='ready'?'SYSTEM READY':'MODEL OFFLINE';
+  $('ready-dot').classList.toggle('active',health.status==='ready');$('condition-controls').hidden=!conditionAvailable;render();
+}).catch(()=>{$('model-status').textContent='SERVER OFFLINE';say('The local analysis server is unavailable.');});

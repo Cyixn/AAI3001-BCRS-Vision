@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "models": [
+    {
+      "role": "container",
+      "path": "runs/detect/pilot50-yolo26n-seed3001/weights/best.pt",
+      "size_bytes": 5374853,
+      "sha256": "1b976034fec47fc919c0150fde6419394d413ca7a342ecff4bd1c77967b27e1d"
+    },
+    {
+      "role": "bcrs_mark",
+      "path": "runs/detect/deposit-mark-oct1-v3-960/weights/best.pt",
+      "size_bytes": 5417477,
+      "sha256": "8ed0749cd6ce7f2447b97c9b5eda5826de8b9911e2badb336ad20b1746241b13"
+    },
+    {
+      "role": "bottle_shape_experimental",
+      "path": "runs/condition/warp-mobilenet-v1/best.pt",
+      "size_bytes": 6190249,
+      "sha256": "78fc35052221cbd4205ecda91a823aab5b7a5eaa2a53635a9cf2ebf532146c02"
+    },
+    {
+      "role": "face_filter",
+      "path": "src/bcrs_vision/models/face_detection_yunet_2023mar.onnx",
+      "size_bytes": 232589,
+      "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+    }
+  ]
+}
