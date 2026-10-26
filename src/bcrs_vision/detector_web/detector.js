@@ -55,7 +55,7 @@ async function inspectItem(t, source, session, still=false) {
   t.detailAt=now(); // A moved/rejected crop must still yield the worker to other items.
   if (crop.canvas.width<16 || crop.canvas.height<16) { t.detailAt=now(); return; }
   const read=trackProduct(t,still), type=read.product?.container_class || t.type || 'unknown';
-  $('detail-status').textContent=`READ #${String(t.id).padStart(2,'0')}`;
+  $('detail-status').textContent=`Reading item ${String(t.id).padStart(2,'0')}`;
   const blob=await canvasBlob(crop.canvas,.98);
   const calls=[['barcode','/api/barcode']];
   if (markAvailable && (still || !t.mark || now()-t.mark.seenAt>(t.mark.confidence<.75?600:1200))) calls.push(['mark','/api/mark-preview']);
@@ -86,7 +86,7 @@ function launchDetail(t,source,session,still=false) {
     if(session===liveSession && tracks.items.has(t.id)) { t.detailError=error.message; t.detailAt=now(); render(); }
   });
   detailRequest=work;
-  work.finally(()=>{if(detailRequest===work){detailRequest=null; $('detail-status').textContent='IDLE';}});
+  work.finally(()=>{if(detailRequest===work){detailRequest=null; $('detail-status').textContent='Idle';}});
   return work;
 }
 function queueDetail(session) {
@@ -98,7 +98,7 @@ function queueDetail(session) {
 function pauseLive() {
   liveScanning=false; liveSession++; clearTimeout(liveTimer); liveTimer=null;
   $('scan-button').textContent='Resume live scan'; $('live-dot').classList.remove('active');
-  $('live-status-text').textContent=cameraStream?'PAUSED':'STANDBY';
+  $('live-status-text').textContent=cameraStream?'Paused':'Not scanning';
 }
 async function detectLive(session) {
   if(!liveScanning || session!==liveSession) return;
@@ -139,8 +139,8 @@ function startLive() {
   for(const t of tracks.items.values())t.lastSeen=now();
   sourceImage=null; conditionOnly=null; stillView=false; liveScanning=true; liveSession++; updateTimes=[]; searchView=0;liveTurn=0;
   $('image-stage').hidden=true; $('camera-panel').hidden=false;
-  $('image-title').textContent='Camera / live'; $('scan-button').textContent='Pause live scan';
-  $('live-dot').classList.add('active'); $('live-status-text').textContent='LIVE';
+  $('image-title').textContent='Live camera'; $('scan-button').textContent='Pause live scan';
+  $('live-dot').classList.add('active'); $('live-status-text').textContent='Live';
   say('Each colour is one item. Cards disappear 3 seconds after the item leaves view.');
   detectLive(liveSession);
 }
@@ -196,11 +196,12 @@ async function connectCamera() {
 function disconnectCamera() {
   pauseLive(); cameraStream?.getTracks().forEach(track=>track.stop()); cameraStream=null; $('camera').srcObject=null;
   $('camera-button').hidden=false; $('scan-button').hidden=true; $('capture-button').hidden=true; $('stop-camera-button').hidden=true;
-  $('live-status-text').textContent='DISCONNECTED';
+  $('live-status-text').textContent='Disconnected';
   if(!sourceImage){
     $('camera-panel').hidden=true;$('image-stage').hidden=false;
-    const offline=element('div','empty-feed');offline.append(element('span','reticle','＋'),element('strong','','Camera disconnected'));
-    $('image-stage').replaceChildren(offline);$('image-title').textContent='Camera / offline';
+    const offline=element('div','empty-feed');offline.innerHTML='<svg class="empty-icon" aria-hidden="true"><use href="#i-camera"/></svg>';
+    offline.append(element('strong','','Camera disconnected'),element('small','','Reconnect a camera or open a photo.'));
+    $('image-stage').replaceChildren(offline);$('image-title').textContent='Camera off';
     for(const t of tracks.items.values()){t.seenInLatest=false;t.current=false;}
   }
   // Freeze the last observations for review; fresh camera connections start new tracks.
@@ -220,29 +221,37 @@ function element(tag,className,text) {
 function createCard(t) {
   const card=element('article','track-card'); card.dataset.trackId=t.id; card.style.setProperty('--track-colour',t.colour);
   const head=element('div','track-head'), thumb=element('img','track-thumb'); thumb.alt='Container crop'; thumb.hidden=true;
-  const identity=element('div','track-identity'), id=element('span','track-id',`ITEM ${String(t.id).padStart(2,'0')}`);
+  const identity=element('div','track-identity'), id=element('span','track-id',`Item ${String(t.id).padStart(2,'0')}`);
   const title=element('h3','','Container'), summary=element('span','track-progress'); identity.append(id,title); head.append(thumb,identity,summary);
   const list=element('div','item-checks'), rows=Array.from({length:5},()=>{
     const row=element('div','item-check'), icon=element('span','check-icon'), text=element('div','check-text');
     const name=element('strong'), detail=element('small'); text.append(name,detail); row.append(icon,text); list.append(row);
     return {row,icon,name,detail};
   });
-  const foot=element('div','track-foot'); card.append(head,list,foot); $('track-list').append(card);
-  return {card,thumb,title,summary,rows,foot};
+  const foot=element('div','track-foot'), tech=element('details','track-tech'), techBody=element('p');
+  tech.append(element('summary','','Technical details'),techBody);
+  card.append(head,list,foot,tech); $('track-list').append(card);
+  return {card,thumb,title,summary,rows,foot,techBody};
 }
 function updateCard(t,time) {
   let c=cards.get(t.id); if(!c){c=createCard(t);cards.set(t.id,c);}
   const read=trackProduct(t,stillView),type=read.product?.container_class || t.type;
   c.card.classList.toggle('absent',!t.current);
-  c.title.textContent=type==='plastic_bottle'?'Plastic bottle':type==='metal_can'?'Metal can':'Container · type uncertain';
+  c.title.textContent=type==='plastic_bottle'?'Plastic bottle':type==='metal_can'?'Metal can':'Container, type unclear';
   if(t.thumbnail){c.thumb.hidden=false;if(c.thumb.getAttribute('src')!==t.thumbnail)c.thumb.src=t.thumbnail;}
   const checks=trackChecklist(t,time,{still:stillView,markAvailable,conditionAvailable,conditionEnabled:$('condition-test').checked});
   checks.forEach((check,i)=>{const row=c.rows[i];row.row.className=`item-check ${check.state}`;
-    row.icon.textContent=check.state==='pass'?'✓':check.state==='fail'?'×':check.state==='warn'?'!':check.state==='working'?'◌':'○';
+    if(row.icon.dataset.state!==check.state){row.icon.dataset.state=check.state;row.icon.innerHTML=`<svg aria-hidden="true"><use href="#s-${check.state}"/></svg>`;}
+    row.icon.setAttribute('role','img');row.icon.setAttribute('aria-label',{pass:'Passed',fail:'Failed',warn:'Needs a look',working:'Checking',unavailable:'Not available'}[check.state] || 'Waiting');
     row.name.textContent=check.name;row.detail.textContent=check.detail;});
-  c.summary.textContent=`${checks.filter(check=>check.state==='pass').length}/5`;
-  c.foot.textContent=t.detailError?`DETAIL ERROR · ${t.detailError}`:!t.current?`LEAVING · ${Math.max(0,(tracks.absenceMs-time+t.lastSeen)/1000).toFixed(1)} s`:
-    t.cropPixels?`CROP ${t.cropPixels.join(' × ')} px · ${read.product?'LOCAL CATALOGUE':'NATIVE DETAIL'}`:'QUEUED FOR DETAIL';
+  c.summary.textContent=`${checks.filter(check=>check.state==='pass').length} of 5`;
+  const states=checks.map(check=>check.state).filter(state=>state!=='unavailable');
+  c.summary.dataset.state=states.some(state=>state==='fail' || state==='warn')?'problem':states.every(state=>state==='pass')?'pass':states.includes('working')?'working':'waiting';
+  c.card.dataset.state=c.summary.dataset.state;
+  c.foot.textContent=t.detailError?'Couldn’t read this item up close. It will try again.':!t.current?`Out of view, leaving in ${Math.max(0,(tracks.absenceMs-time+t.lastSeen)/1000).toFixed(1)} s`:
+    t.cropPixels?(read.product?'Checked up close and found in the product list':'Checked up close'):'Waiting for a close-up look';
+  c.techBody.textContent=[...checks.map(check=>check.tech).filter(Boolean),
+    t.cropPixels?`Close-up crop ${t.cropPixels.join(' × ')} px`:'',t.detailError?`Error: ${t.detailError}`:''].filter(Boolean).join('\n') || 'No readings yet';
 }
 function outline(overlay,box,colour,kind='container',polygon=null) {
   if(!box || box[2]<=box[0] || box[3]<=box[1]) return;
@@ -262,15 +271,15 @@ function render() {
   const time=now(); if(liveScanning) tracks.expire(time);
   const items=tracks.visible(time,stillView || !liveScanning);
   const inView=items.filter(t=>t.current);
-  $('count').textContent=String(inView.length).padStart(2,'0'); $('tracked-count').textContent=String(items.length).padStart(2,'0');
+  $('count').textContent=String(inView.length); $('tracked-count').textContent=String(items.length);
   $('register-count').textContent=items.length; $('report-button').disabled=!items.length && !conditionOnly;
   const ids=new Set(items.map(t=>t.id));
   for(const [id,c] of cards) if(!ids.has(id)){if(c.thumb.src)URL.revokeObjectURL(c.thumb.src);c.card.remove();cards.delete(id);}
   $('track-list').querySelector('.empty-register')?.remove();
   for(const t of items) updateCard(t,time);
   if(!items.length && !conditionOnly) {
-    const empty=element('div','empty-register'); empty.append(element('span','','01 —'),element('strong','','No containers tracked'),
-      element('p','','Show bottles or cans with labels facing the camera.'));$('track-list').append(empty);
+    const empty=element('div','empty-register');empty.innerHTML='<svg class="empty-icon" aria-hidden="true"><use href="#i-bottle"/></svg>';
+    empty.append(element('strong','','No containers yet'),element('p','','Hold bottles or cans up with their labels facing the camera.'));$('track-list').append(empty);
   }
   for(const overlay of [$('live-overlay'),$('still-overlay')].filter(Boolean)) {
     overlay.replaceChildren();
@@ -284,7 +293,7 @@ function showImage(image,title) {
   sourceImage=image; stillView=true; $('camera-panel').hidden=true;
   const [width,height]=sourceSize(image);$('image-stage').style.setProperty('--source-ratio',width/height); $('image-stage').hidden=false;
   $('image-stage').replaceChildren(image,element('div','overlay')); $('image-stage').lastChild.id='still-overlay';
-  $('image-title').textContent=title; $('live-status-text').textContent='STILL';
+  $('image-title').textContent=title; $('live-status-text').textContent='Still image';
   $('source-resolution').textContent=sourceSize(image).join(' × ');
 }
 async function imageFromBlob(blob) {
@@ -292,7 +301,7 @@ async function imageFromBlob(blob) {
   try{image.src=url;await image.decode();}catch(error){URL.revokeObjectURL(url);throw error;}
   if(sourceUrl)URL.revokeObjectURL(sourceUrl);sourceUrl=url;return image;
 }
-async function analyseStill(blob,{fresh=true,title='Image / detail'}={}) {
+async function analyseStill(blob,{fresh=true,title='Photo'}={}) {
   sourceBusy=true; pauseLive(); const session=liveSession;
   $('capture-button').disabled=true; $('file-input').disabled=true; $('camera-button').disabled=true;
   try {
@@ -318,17 +327,17 @@ async function analyseStill(blob,{fresh=true,title='Image / detail'}={}) {
 async function captureStill() {
   if(!cameraStream || sourceBusy || !$('camera').videoWidth)return;
   const blob=await canvasBlob(frameCanvas($('camera'),Infinity),.98);
-  await analyseStill(blob,{fresh:false,title:'Camera / captured detail'});
+  await analyseStill(blob,{fresh:false,title:'Captured still'});
 }
 async function testConditionPhoto(blob) {
   sourceBusy=true; pauseLive();clearTracks();const session=liveSession, generation=tracks.generation;
   try {
-    const image=await imageFromBlob(blob);if(session!==liveSession || generation!==tracks.generation)return;sourceKind='condition';showImage(image,'Bottle shape / isolated test');
+    const image=await imageFromBlob(blob);if(session!==liveSession || generation!==tracks.generation)return;sourceKind='condition';showImage(image,'Bottle shape test');
     const result=await requestImage(`/api/condition?regions=${encodeURIComponent('[[0,0,1,1]]')}&classes=${encodeURIComponent('["plastic_bottle"]')}`,blob);
     if(session!==liveSession || generation!==tracks.generation)return;
     conditionOnly=result;render();
     const card=element('article','track-card');card.style.setProperty('--track-colour',TRACK_COLOURS[0]);
-    card.append(element('h3','','Bottle shape · isolated test'));
+    card.append(element('h3','','Bottle shape test'));
     const item=result.observations?.[0];
     card.append(element('p','message',item?`${item.label} · ${Math.round((item.confidence||0)*100)}% model score`:'No result'));
     card.append(element('p','detail-note',item?.reason || 'Experimental. Container, barcode, volume and mark were not assessed.'));
@@ -356,8 +365,16 @@ $('condition-test').addEventListener('change',render);
 $('file-input').addEventListener('change',async event=>{const file=event.target.files[0];if(file){await analyseStill(file);}event.target.value='';});
 $('condition-photo').addEventListener('change',async event=>{const file=event.target.files[0];if(file)await testConditionPhoto(file);event.target.value='';});
 setInterval(()=>{if(liveScanning)render();},250);
+const clockTime=new Intl.DateTimeFormat('en-SG',{hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true});
+const clockDate=new Intl.DateTimeFormat('en-SG',{weekday:'short',day:'numeric',month:'short'});
+function tickClock() {
+  const date=new Date();
+  $('clock-time').textContent=clockTime.format(date);$('clock-date').textContent=clockDate.format(date);
+  $('clock').setAttribute('datetime',date.toISOString());
+}
+tickClock();setInterval(tickClock,1000);
 fetch('/api/health').then(response=>response.json()).then(health=>{
   modelName=health.model;markAvailable=Boolean(health.experimental_mark_available);conditionAvailable=Boolean(health.experimental_condition_available);
-  $('model-status').textContent=health.status==='ready'?'SYSTEM READY':'MODEL OFFLINE';
-  $('ready-dot').classList.toggle('active',health.status==='ready');$('condition-controls').hidden=!conditionAvailable;render();
-}).catch(()=>{$('model-status').textContent='SERVER OFFLINE';say('The local analysis server is unavailable.');});
+  if(health.status!=='ready')say('The detection model is offline. Restart the scanner to load it.');
+  $('condition-controls').hidden=!conditionAvailable;render();
+}).catch(()=>{say('The local analysis server is unavailable.');});
