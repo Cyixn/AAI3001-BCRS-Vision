@@ -1,0 +1,49 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Users
+
+Primary: people returning many beverage containers under Singapore's Beverage Container Return Scheme (BCRS) — hawker stalls, F&B outlets, offices, event operators, cleaners. They hold up a batch of bottles and cans to a laptop camera (or open a photo) to find likely return failures before travelling to, or occupying, a reverse vending machine (RVM). Single-container scanning is supported but is not the main target.
+
+Secondary: course assessors and demo viewers (AAI3001 project). Model telemetry stays available for them but is not the lead.
+
+## Product Purpose
+
+A computer-vision pre-screening scanner. For each detected container it tracks the item, then reports visible evidence: container found, barcode read, volume from the local product catalogue, BCRS Deposit Mark, and (experimental) bottle shape. Success is a returner knowing, item by item, which containers look ready and which need attention, without waiting at the machine.
+
+## Positioning
+
+It does not replace official BCRS acceptance. It reports observations and uncertainty honestly: likely eligible, likely ineligible, or manual check required. Emptiness and RVM acceptance are never declared verified.
+
+## Operating Context
+
+Runs locally (`bcrs_vision.detector_app`, port 8768) in a desktop browser with a laptop or USB camera; also opens still images. Items are colour-coded on the live feed and listed in a register beside it. A scan can be exported as a JSON report.
+
+## Capabilities and Constraints
+
+- One multi-container workflow; no individual/bulk mode switch.
+- Live tracks need two detections; an item leaving view is removed after 3 seconds; IDs are never reused in a session.
+- Volume is checked only from a decoded barcode matched in the local catalogue (150–3000 ml).
+- Bottle shape is experimental, plastic bottles only; does not assess cans, holes or hidden liquid.
+- Static assets are served from a fixed whitelist in `detector_app.py`.
+
+## Brand Commitments
+
+- Name: BCRS Vision.
+- Visual reference pinned by the user (2026-10-26): follow lattice.com closely — its light, calm, rounded look, deep green action colour and soft tinted panels.
+
+## Evidence on Hand
+
+No customer quotes, testimonials or accuracy figures for end users. Do not invent acceptance rates or model accuracy claims in the UI.
+
+## Product Principles
+
+1. Honest uncertainty over confident guesses: every check says what was and was not observed.
+2. Plain words for returners; technical telemetry is secondary.
+3. Each item is followed by one colour from the feed to its checklist.
+4. Never imply official BCRS acceptance.
