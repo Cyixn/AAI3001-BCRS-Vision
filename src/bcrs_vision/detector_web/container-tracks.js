@@ -164,9 +164,29 @@ function trackChecklist(t,now,{still=false,markAvailable=true,conditionAvailable
     {name:'BCRS mark',state:!markAvailable?'unavailable':t.mark&&t.mark.confidence>=.75?'pass':t.mark?'working':'waiting',
       detail:!markAvailable?'Mark check is off':t.mark&&t.mark.confidence>=.75?'Mark seen on this item':t.mark?'Possible mark, checking':'Looking for the mark',
       tech:t.mark?`Mark score ${Math.round(t.mark.confidence*100)}%`:''},
-    {name:'Bottle shape',state:!conditionAvailable || !conditionEnabled?'unavailable':condition?.label==='intact'?'pass':condition?.label==='crushed'?'warn':condition?'working':'waiting',
+    {name:'Bottle shape',state:!conditionAvailable || !conditionEnabled || (type==='metal_can' && !condition)?'unavailable':condition?.label==='intact'?'pass':condition?.label==='crushed'?'warn':condition?'working':'waiting',
       detail:!conditionAvailable || !conditionEnabled?'Shape check is off':condition?(condition.label==='intact'?'Looks intact':condition.label==='crushed'?'Crushed or flattened. Check by hand':'Unclear'):type==='metal_can'?'Plastic bottles only':'Checking the shape',
       tech:condition && condition.confidence!=null?`Shape score ${Math.round(condition.confidence*100)}% (experimental)`:''}
   ];
 }
-if (typeof module!=="undefined") module.exports={ContainerTracks,trackIoU,trackProduct,trackChecklist,regionCoverage,sameContainerBox};
+// Damage contract for the condition model: an observation may carry
+// `damage_percent` (0-100) or `damage` (a 0-1 fraction). Nothing else is
+// converted into a damage figure; the crushed probability is not damage.
+const DAMAGE_SOME = 15, DAMAGE_HEAVY = 40;
+function trackDamage(t) {
+  const c=t.condition;
+  if(!c) return null;
+  const raw=Number.isFinite(c.damage_percent)?c.damage_percent:Number.isFinite(c.damage)?c.damage*100:null;
+  if(raw==null) return null;
+  const percent=Math.round(Math.max(0,Math.min(100,raw)));
+  return {percent,level:percent>=DAMAGE_HEAVY?'heavy':percent>=DAMAGE_SOME?'some':'low'};
+}
+// One state per item: problem (any failed check or heavy damage), pass (every
+// available check passed), otherwise working or waiting.
+function itemState(checks,damage) {
+  const states=checks.map(check=>check.state).filter(state=>state!=='unavailable');
+  if(states.some(state=>state==='fail' || state==='warn') || damage?.level==='heavy') return 'problem';
+  if(states.every(state=>state==='pass')) return 'pass';
+  return states.includes('working')?'working':'waiting';
+}
+if (typeof module!=="undefined") module.exports={ContainerTracks,trackIoU,trackProduct,trackChecklist,trackDamage,itemState,regionCoverage,sameContainerBox};
