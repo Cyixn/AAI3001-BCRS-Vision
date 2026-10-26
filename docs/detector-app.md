@@ -19,6 +19,11 @@ Downloaded datasets and other training runs remain local. Face rejection
 uses the bundled OpenCV Zoo YuNet model; it removes face-centred container
 proposals rather than adding a face class to the bottle model.
 
+To inspect the interface without loading trained models, run
+`PYTHONPATH=src .venv/bin/python scripts/run_detector_ui_only.py --port 8768`.
+This uses the same multi-container console but deliberately returns no container
+boxes. It is an interface test, not a model validation run.
+
 ## Workflow
 
 - Choose a **Camera** source or leave automatic selection, which prefers a named
