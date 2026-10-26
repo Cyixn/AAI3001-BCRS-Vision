@@ -24,6 +24,38 @@ colors:
   lime: "#eff5ce"
   lime-ink: "#515c0b"
   feed-dark: "#0f1f1f"
+  secondary-hover: "#bdf3bf"
+  live: "#1a9c5b"
+  dot: "#9aa6a6"
+  meter-low: "#1a9c5b"
+  meter-some: "#d39b16"
+  meter-heavy: "#c0397a"
+  dark-ground: "#0c1c1b"
+  dark-sand: "#142725"
+  dark-sand-deep: "#1c3331"
+  dark-ink: "#e9f3ef"
+  dark-ink-2: "#b4c6c1"
+  dark-ink-3: "#8fa39d"
+  dark-green: "#b4f0b7"
+  dark-green-hover: "#c9f6cb"
+  dark-mint: "#173d2a"
+  dark-mint-ink: "#bdf3c0"
+  dark-secondary-hover: "#1e4b34"
+  dark-teal: "#123b37"
+  dark-teal-ink: "#a6ece1"
+  dark-butter: "#3a3117"
+  dark-butter-ink: "#f5d88a"
+  dark-rose: "#3c1d36"
+  dark-rose-ink: "#f5c4ee"
+  dark-lime: "#272f14"
+  dark-lime-ink: "#d9e69c"
+  dark-focus: "#8fe3a0"
+  dark-live: "#6fdc8f"
+  dark-dot: "#6f837e"
+  dark-feed: "#061110"
+  dark-meter-low: "#6fdc8f"
+  dark-meter-some: "#f2c75c"
+  dark-meter-heavy: "#f08acb"
   track-1: "#12b5a5"
   track-2: "#7fb800"
   track-3: "#f08a24"
@@ -39,6 +71,12 @@ typography:
     fontWeight: 500
     lineHeight: 0.95
     letterSpacing: "-0.024em"
+  display-compact:
+    fontFamily: "Figtree, Segoe UI, system-ui, -apple-system, sans-serif"
+    fontSize: "clamp(28px, 7.6vw, 40px)"
+    fontWeight: 500
+    lineHeight: 0.95
+    letterSpacing: "-0.03em"
   headline:
     fontFamily: "Figtree, Segoe UI, system-ui, -apple-system, sans-serif"
     fontSize: "22px"
@@ -67,11 +105,45 @@ typography:
     fontSize: "13px"
     fontWeight: 600
     lineHeight: 1.4
+  detail:
+    fontFamily: "Figtree, Segoe UI, system-ui, -apple-system, sans-serif"
+    fontSize: "14px"
+    fontWeight: 400
+    lineHeight: 1.45
+  control:
+    fontFamily: "Figtree, Segoe UI, system-ui, -apple-system, sans-serif"
+    fontSize: "15px"
+    fontWeight: 500
+    lineHeight: 1.2
+  brand:
+    fontFamily: "Figtree, Segoe UI, system-ui, -apple-system, sans-serif"
+    fontSize: "19px"
+    fontWeight: 600
+    lineHeight: 1.2
+    letterSpacing: "-0.02em"
+  empty-title:
+    fontFamily: "Figtree, Segoe UI, system-ui, -apple-system, sans-serif"
+    fontSize: "20px"
+    fontWeight: 500
+    lineHeight: 1.3
+  figure:
+    fontFamily: "Figtree, Segoe UI, system-ui, -apple-system, sans-serif"
+    fontSize: "24px"
+    fontWeight: 500
+    lineHeight: 1.1
+    letterSpacing: "-0.02em"
+    fontFeature: "tnum"
 rounded:
+  xs: "3px"
+  focus: "6px"
   sm: "8px"
+  thumb-sm: "9px"
+  thumb: "10px"
   btn: "12px"
   tile: "14px"
+  row: "16px"
   card: "20px"
+  panel-compact: "28px"
   panel: "40px"
   pill: "999px"
 spacing:
@@ -161,7 +233,7 @@ The world is flat and tonal. Depth comes from sand against white and from tinted
 The world refuses the category's default: a dark telemetry console with mono labels and a neon accent. Technical telemetry exists but sits in collapsed disclosures on sand.
 
 **Key Characteristics:**
-- White ground, sand panels, deep teal ink; no dark chrome outside the video itself.
+- Two themes from one token set. Light: white ground, sand panels, deep teal ink. Dark: the same pairs on a deep teal-green ground. The theme follows the system setting until someone uses the moon-bottle switch, which is then remembered.
 - Forest-green primary action with mint text; mint secondary with green text.
 - State carried by pastel pairs: mint pass, butter working, rose problem, sand waiting.
 - One grotesque (Figtree, standing in for Lattice's Matter) at medium weight with tight negative tracking.
@@ -196,6 +268,12 @@ A light, warm-neutral world with one deep green voice and a family of pastel til
 - **Ink 2 / Ink 3** (ink-2, ink-3): supporting copy and quiet metadata.
 - **Hairlines** (line, line-strong): 1px borders and dividers as translucent ink; hover tint (hover) is the same ink at 4%.
 - **Feed Dark** (feed-dark): only behind live video.
+
+### Damage meter colours
+- **Meter Green / Meter Amber / Meter Pink** (meter-low, meter-some, meter-heavy): saturated fills for the damage bar and the batch summary bar only. Damage under 15% is low, 15–39% some, 40% and over heavy (`DAMAGE_SOME`, `DAMAGE_HEAVY` in container-tracks.js).
+
+### Dark theme
+Every token has a dark value (the `dark-*` entries above), applied under `prefers-color-scheme: dark` unless `data-theme="light"` is set, and always under `data-theme="dark"`. The ground is a deep teal-green (#0c1c1b), never near-black, and there is no neon accent. Mint swaps roles: the primary button becomes light mint (dark-green) with dark green text (dark-mint), and every state pair becomes a dark tinted fill with light ink. All text pairs measure 5.5:1 or better. The theme fades over 0.35s when switched, unless the visitor prefers reduced motion.
 
 ### Named Rules
 **The Paired Pastel Rule.** A pastel never appears without its own ink: mint with mint-ink, butter with butter-ink, rose with rose-ink, teal with teal-ink, lime with lime-ink. The exception is Forest Action Green, which wears mint as its text.
@@ -236,6 +314,7 @@ Flat. Depth is tonal: sand panels on white, pastel tiles inside sand or white, w
 ### Shadow Vocabulary
 - **Track halo** (`box-shadow: 0 0 0 3px color-mix(in srgb, var(--track-colour) 25%, transparent)`): the soft ring around an item's colour dot.
 - **Feed outline separation** (`box-shadow: 0 0 0 1px rgba(0, 0, 0, .35)`): a hairline keeping track outlines legible over bright video. Feed overlays only.
+- **Switch knob** (`--knob-shadow`): the one floating element, the theme switch's knob.
 
 ### Named Rules
 **The Tonal Depth Rule.** Lift is expressed by background tone (white, sand, pastel), never by blur shadows.
@@ -270,7 +349,23 @@ Generous, consistent rounding by size class: 8px small, 12px buttons and selects
 - **Toggle:** native checkbox tinted green.
 
 ### Navigation
-- **Top bar:** 72px, white, hairline bottom border; drawn brand mark plus 19px/600 name left, live clock right (19px/500 tabular time in ink, then a 14px ink-3 short date; the date hides at ≤820px). Model or server problems are reported in the feed's status message, not the bar.
+- **Top bar:** 72px, ground colour, hairline bottom border; drawn brand mark (themed fills) plus 19px/600 name left; live clock and theme switch right (19px/500 tabular time in ink, then a 14px ink-3 short date; the date hides at ≤820px). Model or server problems are reported in the feed's status message, not the bar.
+- **Theme switch (moon bottle):** a 62×34 pill switch (`role="switch"`). Off: sand-deep track, ground knob with an outlined bottle and an empty crescent. On: teal track, the knob slides right with a slight tilt, turns light mint, the crescent fills and a small star appears. `theme.js` (loaded in the head, so there's no flash) applies a saved choice before first paint; it is stored under `bcrs-theme`.
+- **Register tabs:** a sand segmented control, "In view" and "Batch", each with a count pill; the selected tab takes the ground colour. Arrow keys switch tabs.
+
+### Damage meter (top of each item card)
+Sits directly under the card head and shares its tint (rose for a problem card, light mint for a passing one). "Damage" label, a plain-words level note ("Light wear", "Some damage", "Heavy damage. Check by hand", "Not measured yet", or "Not checked on cans" with the bar hidden, since the condition model only sees plastic bottles), a 24px/500 percentage, and an 8px pill bar filled with the meter colour. Exposed as `role="meter"`. It reads only `damage_percent` (0–100) or `damage` (0–1) from the condition model, and never derives damage from the crushed probability. Heavy damage makes the whole item "Needs a look".
+
+### Batch summary, filters and batch rows
+- **Summary bar:** a 10px pill split by share into meter-low / meter-some / meter-heavy (look fine, checking, need a look), for whichever tab is open. An average-damage line follows when any item is measured.
+- **Filter chips:** "All", "Needs a look", "Look fine", "Checking": sand pills with a coloured dot and a count; the pressed chip inverts to ink on ground. On phones (≤420px) they form a 2×2 grid. Filtering hides cards and rows of other groups. A sand note says when a filter matches nothing.
+- **Batch row:** a 16px row tinted by state (rose needs a look, light mint looks fine, light butter checking) with an outlined thumbnail in the item's track colour (a bottle or can glyph when there is no crop), "#NN Type", the first issue in plain words (up to two lines), the source photo, a damage figure and a ground-colour state pill. Click to expand the full checks. On phones the damage figure and pill drop to their own line.
+- **Batch toolbar:** the note, then "Export batch" (secondary) and "Clear batch" (quiet) below it.
+- **Item heading:** one line, the track-colour dot, "#NN" in ink-2, then the type, with no label stacked above it. Batch rows use the same pattern.
+- **Compact view:** a "Compact" chip toggle (teal when on) for the In view list. Cards keep the head and damage meter, the five checks become one row of state icons, and the foot and technical details hide.
+
+### Bulk flow
+Photos (several at once) and captured stills are added to the batch automatically, one record per item. Live items are added only when the visitor presses "Add n items to batch"; adding the same live item again updates its record, so one bottle cannot be counted twice. The export includes the batch summary and records.
 
 ### Check Row (signature)
 A 24px circular icon in the state pair (pass tick, working arc that spins, warn mark, fail cross, unavailable dash, waiting ring), then the check name (15px/500) and a plain-language detail (14px, rose-ink when warn or fail). The icon carries an aria-label for the state.
@@ -289,5 +384,7 @@ A 24px circular icon in the state pair (pass tick, working arc that spins, warn 
 - **Don't** use data: images or URLs, external stylesheets, or web-font CDNs; the server CSP blocks them.
 - **Don't** add drop shadows to panels or cards; depth is tonal.
 - **Don't** set a pastel without its matching ink, or use colour as the only state signal.
-- **Don't** reintroduce the dark telemetry console, mono labels or a neon accent around the feed.
+- **Don't** let dark mode become the old telemetry console: no near-black ground, mono labels or neon accent. Dark is the same calm world on deep teal-green.
+- **Don't** hard-code a colour in a component; every colour is a token with a light and a dark value.
+- **Don't** show a damage figure the model did not report.
 - **Don't** use track colours as surface fills or for anything other than item identity.

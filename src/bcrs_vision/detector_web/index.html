@@ -6,6 +6,7 @@
 <title>BCRS Vision · Scanner</title>
 <link rel="preload" href="/figtree.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/detector.css">
+<script src="/theme.js"></script>
 </head>
 <body>
 <svg width="0" height="0" class="icon-sprite" aria-hidden="true">
@@ -23,15 +24,23 @@
   <symbol id="s-fail" viewBox="0 0 14 14"><path d="m4 4 6 6M10 4l-6 6"/></symbol>
   <symbol id="s-unavailable" viewBox="0 0 14 14"><path d="M4 7h6"/></symbol>
   <symbol id="s-waiting" viewBox="0 0 14 14"><circle cx="7" cy="7" r="4.2" stroke-dasharray="2 2.4"/></symbol>
+  <symbol id="i-stack" viewBox="0 0 24 24"><path d="M4 8.5 12 4.5l8 4-8 4z"/><path d="m4 12.5 8 4 8-4M4 16.5l8 4 8-4"/></symbol>
+  <symbol id="i-can" viewBox="0 0 24 24"><path d="M8 4.5h8l1 2v11l-1 2H8l-1-2v-11z"/><path d="M7 8h10M7 16h10"/></symbol>
+  <symbol id="i-rows" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 12 8"><path d="m1 1.5 5 5 5-5"/></symbol>
 </svg>
 
 <header class="topbar">
   <a class="brand" href="/" aria-label="BCRS Vision home">
-    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="9" width="12" height="20" rx="4" fill="#046645"/><rect x="5" y="4" width="6" height="7" rx="2" fill="#046645"/><rect x="16" y="13" width="14" height="16" rx="5" fill="#B1F0E7"/><path d="m19.5 21 3 3 5-6" fill="none" stroke="#003D3D" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect class="bm-bottle" x="2" y="9" width="12" height="20" rx="4"/><rect class="bm-bottle" x="5" y="4" width="6" height="7" rx="2"/><rect class="bm-tile" x="16" y="13" width="14" height="16" rx="5"/><path class="bm-tick" d="m19.5 21 3 3 5-6"/></svg>
     <span>BCRS Vision</span>
   </a>
-  <time id="clock" class="clock"><span id="clock-time" class="clock-time">--:--</span><span id="clock-date" class="clock-date"></span></time>
+  <div class="topbar-end">
+    <time id="clock" class="clock"><span id="clock-time" class="clock-time">--:--</span><span id="clock-date" class="clock-date"></span></time>
+    <button id="theme-toggle" class="theme-switch" type="button" role="switch" aria-checked="false" aria-label="Dark mode">
+      <span class="theme-knob"><svg class="moon-bottle" viewBox="0 0 24 24" aria-hidden="true"><path class="mb-bottle" d="M10 2.5h4v2.8l1.7 2.4c.4.5.6 1.1.6 1.8v10a2 2 0 0 1-2 2H9.7a2 2 0 0 1-2-2v-10c0-.7.2-1.3.6-1.8L10 5.3z"/><path class="mb-moon" d="M13.6 11.3a3.3 3.3 0 1 0 1.5 5.9 2.7 2.7 0 0 1-1.5-5.9z"/><path class="mb-star" d="M10.4 9.6v1.6M9.6 10.4h1.6"/></svg></span>
+    </button>
+  </div>
 </header>
 
 <main class="shell">
@@ -44,7 +53,7 @@
     <button id="camera-button" class="button primary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg>Connect camera</button>
     <button id="scan-button" class="button primary" type="button" hidden>Start live scan</button>
     <button id="capture-button" class="button secondary" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-aperture"/></svg>Capture a still</button>
-    <label class="button secondary" for="file-input"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>Open a photo</label><input id="file-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+    <label class="button secondary" for="file-input"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>Open photos</label><input id="file-input" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
     <label class="camera-choice"><span>Camera</span><span class="select-wrap"><select id="camera-select" aria-label="Camera source"><option value="">Automatic · prefer built-in</option></select><svg class="select-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></span></label>
     <span class="controls-end">
       <button id="reset-button" class="button quiet" type="button"><svg class="icon" aria-hidden="true"><use href="#i-clear"/></svg>Clear items</button>
@@ -68,10 +77,39 @@
 
     <aside class="results-panel" aria-labelledby="register-title">
       <div class="panel-head">
-        <h2 id="register-title">Your items <span id="register-count" class="count-pill">0</span></h2>
+        <h2 id="register-title">Your items</h2>
+        <button id="compact-toggle" class="chip-toggle" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-rows"/></svg>Compact</button>
       </div>
-      <p class="register-note">Items leave this list 3 seconds after they go out of view.</p>
-      <div id="track-list" class="track-list"><div class="empty-register"><svg class="empty-icon" aria-hidden="true"><use href="#i-bottle"/></svg><strong>No containers yet</strong><p>Hold bottles or cans up with their labels facing the camera.</p></div></div>
+      <div class="register-tabs" role="tablist" aria-label="Item lists">
+        <button id="tab-live" class="register-tab" type="button" role="tab" aria-selected="true" aria-controls="live-panel">In view <span id="register-count" class="count-pill">0</span></button>
+        <button id="tab-batch" class="register-tab" type="button" role="tab" aria-selected="false" aria-controls="batch-panel" tabindex="-1">Batch <span id="batch-count" class="count-pill">0</span></button>
+      </div>
+      <section class="summary" aria-label="Summary of these items">
+        <div class="summary-bar" aria-hidden="true"><span id="bar-pass" class="bar-pass"></span><span id="bar-checking" class="bar-checking"></span><span id="bar-problem" class="bar-problem"></span></div>
+        <div class="summary-filters" role="group" aria-label="Show items">
+          <button id="filter-all" class="filter-chip" type="button" aria-pressed="true">All <b id="sum-all">0</b></button>
+          <button id="filter-problem" class="filter-chip" data-group="problem" type="button" aria-pressed="false">Needs a look <b id="sum-problem">0</b></button>
+          <button id="filter-pass" class="filter-chip" data-group="pass" type="button" aria-pressed="false">Look fine <b id="sum-pass">0</b></button>
+          <button id="filter-checking" class="filter-chip" data-group="checking" type="button" aria-pressed="false">Checking <b id="sum-checking">0</b></button>
+        </div>
+        <p id="sum-damage" class="summary-damage" hidden></p>
+      </section>
+      <p id="filter-empty" class="filter-empty" hidden>No items match this filter.</p>
+      <div id="live-panel" role="tabpanel" aria-labelledby="tab-live">
+        <p class="register-note">Items leave this list 3 seconds after they go out of view.</p>
+        <div id="track-list" class="track-list" data-filter="all"><div class="empty-register"><svg class="empty-icon" aria-hidden="true"><use href="#i-bottle"/></svg><strong>No containers yet</strong><p>Hold bottles or cans up with their labels facing the camera.</p></div></div>
+        <button id="add-batch-button" class="button secondary add-batch" type="button" disabled>Add items to batch</button>
+      </div>
+      <div id="batch-panel" role="tabpanel" aria-labelledby="tab-batch" hidden>
+        <div class="batch-toolbar">
+          <p class="register-note">Photos and stills are saved here automatically. Live items are saved when you add them.</p>
+          <span class="batch-actions">
+            <button id="export-batch-button" class="button secondary small-button" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Export batch</button>
+            <button id="clear-batch-button" class="button quiet small-button" type="button" disabled>Clear batch</button>
+          </span>
+        </div>
+        <div id="batch-list" class="batch-list" data-filter="all"></div>
+      </div>
       <p class="register-caution">Camera observations, not an official BCRS decision.</p>
     </aside>
     <div class="feed-extra">

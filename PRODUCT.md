@@ -30,6 +30,9 @@ Runs locally (`bcrs_vision.detector_app`, port 8768) in a desktop browser with a
 - Live tracks need two detections; an item leaving view is removed after 3 seconds; IDs are never reused in a session.
 - Volume is checked only from a decoded barcode matched in the local catalogue (150–3000 ml).
 - Bottle shape is experimental, plastic bottles only; does not assess cans, holes or hidden liquid.
+- Damage %: the UI shows a damage figure only when the condition model reports `damage_percent` (0–100) or `damage` (0–1). A teammate is adding this to the model (2026-10-26); until then cards say "Not measured yet".
+- Bulk scanning: several photos can be opened at once; photos and stills are collected into a batch with a summary (look fine / need a look / checking, average damage), filters and a compact view. Live items join the batch only when the user adds them, to avoid double counting.
+- Light and dark themes; dark is preferred by the team, and the scanner follows the system setting until the user picks one.
 - Static assets are served from a fixed whitelist in `detector_app.py`.
 
 ## Brand Commitments

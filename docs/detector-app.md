@@ -35,16 +35,32 @@ boxes. It is an interface test, not a model validation run.
   register beside the feed. Compact displays stack the register below it.
 - Live tracks need two associated detections. A track leaving view becomes dim
   and is removed after three seconds. IDs are never reused in the page session.
-  **Clear tracks** discards all current evidence. A fresh image or camera
+  **Clear items** discards all current evidence. A fresh image or camera
   connection also starts fresh tracks.
-- **Capture detail still** pauses scanning, captures the available native camera
+- **Capture a still** pauses scanning, captures the available native camera
   pixels, and assesses each item found in that image. Existing matching tracks
   retain their evidence while the fresh crop is assessed. Capture results do
-  not expire while viewing the still. Resume explicitly when ready.
-- **Open image** starts a fresh image scan and assesses each detected item.
+  not expire while viewing the still. Resume explicitly when ready. The still's
+  items are saved to the batch.
+- **Open photos** accepts one or several images. Each starts a fresh image scan,
+  assesses each detected item, and saves the items to the batch, one photo after
+  another.
+- **Batch** (tab beside **In view**) collects saved items across photos and
+  stills. Live items join only through **Add n items to batch**; adding the same
+  live item again updates its record rather than counting it twice. A summary
+  bar counts items that look fine, need a look or are still being checked, with
+  the average damage when measured; the counts filter the list. **Compact**
+  shrinks live cards to one row of check icons.
+- **Damage** at the top of each card shows the condition model's
+  `damage_percent` (0–100) or `damage` (0–1) when present. Under 15% is light
+  wear, 15–39% some damage, 40% or more heavy damage, which marks the item as
+  needing a look. The crushed/intact probability is never shown as damage.
 - **Export scan** downloads a version-2 JSON report with separate per-item
-  barcode reads, product records, mark and shape observations and checklist
-  states. The report never declares emptiness or RVM acceptance verified.
+  barcode reads, product records, mark and shape observations, damage and
+  checklist states, plus a `batch` block (summary and saved items). The report
+  never declares emptiness or RVM acceptance verified.
+- The moon-bottle switch in the top bar toggles light and dark themes. Until it
+  is used, the scanner follows the system setting.
 
 The checklist distinguishes locating bars from decoding digits. Live codes
 need two independent reads; a still needs one. Volume is checked only when the
