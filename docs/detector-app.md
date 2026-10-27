@@ -13,6 +13,9 @@ PYTHONPATH=src .venv/bin/python -m bcrs_vision.detector_app \
 ```
 
 Open <http://127.0.0.1:8768/>. On other hardware choose an available device.
+`--weights` is optional: without it the app loads the `container` model listed in
+[the runtime manifest](../configs/runtime-models.json) and prints its path at startup.
+The mark and shape checks still need their flags.
 Container boxes are shown from 30% confidence (`--display-confidence`, default 0.30);
 weaker proposals still guide the search but are not drawn. See
 [the retrain note](experiments/catalog-negatives-retrain-2026-10-27.md) for why.
