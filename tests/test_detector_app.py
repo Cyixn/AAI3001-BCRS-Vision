@@ -1,6 +1,8 @@
 import json
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError
@@ -10,6 +12,7 @@ from bcrs_vision.detector_app import (
     UltralyticsDetector, _angled_barcode_views, _located_barcode_candidates, _unrotate_polygon, _complete_tile_box, _container_tiles, _analyse_frame, _average_hash, _barcode_matched_detections, _decode_zxing,
     _deduplicate_container_boxes, _exclude_face_boxes, _needs_rotated_view,
     _barcode_detail, _discovery_views, _prefer_face_free_container, _select_refinement_crop, make_handler,
+    manifest_weights,
 )
 
 
@@ -929,6 +932,22 @@ class DetectorAppTests(unittest.TestCase):
         with self.assertRaises(HTTPError) as context:
             urlopen(request)
         self.assertEqual(context.exception.code, 400)
+
+
+class DefaultWeightsTest(unittest.TestCase):
+    def test_default_weights_come_from_the_runtime_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "configs").mkdir()
+            (root / "configs" / "runtime-models.json").write_text(json.dumps({"schema_version": 1, "models": [
+                {"role": "bcrs_mark", "path": "runs/mark.pt"},
+                {"role": "container", "path": "runs/detect/new/weights/best.pt"}]}), encoding="utf-8")
+            self.assertEqual(manifest_weights("container", root), root / "runs/detect/new/weights/best.pt")
+            self.assertEqual(manifest_weights("bcrs_mark", root), root / "runs/mark.pt")
+
+    def test_repository_manifest_points_at_files_that_exist(self):
+        for role in ("container", "bcrs_mark", "bottle_shape_experimental"):
+            self.assertTrue(manifest_weights(role).is_file(), role)
 
 
 if __name__ == "__main__":

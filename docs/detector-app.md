@@ -5,18 +5,18 @@ items. Run it locally with the container, mark and optional public-data shape
 checkpoints:
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m bcrs_vision.detector_app \
-  --weights runs/detect/drive-v2-negatives-seed3002/weights/best.pt \
-  --mark-weights runs/detect/deposit-mark-oct1-v3-960/weights/best.pt \
-  --condition-weights runs/condition/warp-mobilenet-v1/best.pt \
-  --device mps --port 8768
+PYTHONPATH=src .venv/bin/python -m bcrs_vision.detector_app --device mps --port 8768
 ```
 
 Open <http://127.0.0.1:8768/>. On other hardware choose an available device.
+The container, mark and shape models come from
+[the runtime manifest](../configs/runtime-models.json) (`container`, `bcrs_mark`,
+`bottle_shape_experimental`); their paths are printed at startup. Override any of them with
+`--weights`, `--mark-weights` or `--condition-weights`.
 Container boxes are shown from 30% confidence (`--display-confidence`, default 0.30);
 weaker proposals still guide the search but are not drawn. See
 [the retrain note](experiments/catalog-negatives-retrain-2026-10-27.md) for why.
-The three checkpoints in the command above and the YuNet asset are included in
+These three checkpoints and the YuNet asset are included in
 Git; [the runtime manifest](../configs/runtime-models.json) records their hashes.
 Downloaded datasets and other training runs remain local. Face rejection
 uses the bundled OpenCV Zoo YuNet model; it removes face-centred container

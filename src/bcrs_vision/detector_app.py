@@ -21,6 +21,14 @@ from bcrs_vision.mark_preview import MarkPreview, unrotate_box
 
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 DEFAULT_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def manifest_weights(role: str, root: Path = REPO_ROOT) -> Path:
+    """The model listed for this role in configs/runtime-models.json."""
+    manifest = json.loads((root / "configs" / "runtime-models.json").read_text(encoding="utf-8"))
+    path = next(m["path"] for m in manifest["models"] if m["role"] == role)
+    return root / path
 
 
 class Detector(Protocol):
@@ -1066,19 +1074,27 @@ def make_handler(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--weights", type=Path, required=True)
+    parser.add_argument("--weights", type=Path,
+                        help="Bottle/can detector; default: the container model in configs/runtime-models.json")
     parser.add_argument("--device", default="0", help="GPU index such as 0, mps on Apple Silicon, or cpu")
     parser.add_argument("--confidence", type=float, default=0.10)
     parser.add_argument("--display-confidence", type=float, default=0.30,
                         help="Minimum displayed single-container score; batch count uses at least 0.30")
     parser.add_argument("--port", type=int, default=8768)
     parser.add_argument("--product-catalog", type=Path, help="Optional photo-checked product-volume JSON catalog")
-    parser.add_argument("--mark-weights", type=Path, help="Optional mark detections; never establishes refund eligibility")
-    parser.add_argument("--condition-weights", type=Path, help="Experimental public-only plastic bottle shape classifier")
+    parser.add_argument("--mark-weights", type=Path, help="BCRS mark detector; never establishes refund eligibility. "
+                        "Default: the bcrs_mark model in configs/runtime-models.json")
+    parser.add_argument("--condition-weights", type=Path, help="Experimental public-only plastic bottle shape classifier. "
+                        "Default: the bottle_shape_experimental model in configs/runtime-models.json")
     parser.add_argument("--closeup-weights", type=Path, help="Experimental bottle/can classifier for containers held close to the camera")
     args = parser.parse_args(argv)
+    weights = args.weights or manifest_weights("container")
+    args.mark_weights = args.mark_weights or manifest_weights("bcrs_mark")
+    args.condition_weights = args.condition_weights or manifest_weights("bottle_shape_experimental")
+    print(f"Container model: {weights}\nMark model: {args.mark_weights}\n"
+          f"Shape model: {args.condition_weights}", flush=True)
     detector = UltralyticsDetector(
-        args.weights,
+        weights,
         device=args.device,
         confidence=args.confidence,
         display_confidence=args.display_confidence,
