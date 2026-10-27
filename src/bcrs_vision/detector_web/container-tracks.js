@@ -71,7 +71,7 @@ class ContainerTracks {
       if (d.confidence < .3) continue;
       const id=this.nextId++;
       const t={id, colour:id<=TRACK_COLOURS.length?TRACK_COLOURS[id-1]:`hsl(${(id*137.508)%360} 75% 72%)`, hits:0, firstSeen:now, lastSeen:now,
-        type:null, typeVotes:[], bestScore:0, codes:new Map(), products:new Map(), mark:null,
+        type:null, typeVotes:[], bestScore:0, codes:new Map(), codeBoxes:new Map(), products:new Map(), mark:null,
         condition:null, conditionAt:0, barcodeLocated:false, detailAt:-Infinity, detailError:null,
         overlays:[], thumbnail:null, generation:this.generation, detailVersion:0};
       this.items.set(id,t); this.observe(t,d,now,still);
@@ -116,6 +116,7 @@ class ContainerTracks {
     const associated=(result.barcodes||[]).filter(b=>this.ownsRegion(t,b.frame_box));
     const codes=new Set(associated.filter(b=>b.value).map(b=>`${b.type}: ${b.value}`));
     for (const code of codes) t.codes.set(code,(t.codes.get(code)||0)+1);
+    for (const b of associated) if (b.value && b.frame_box) t.codeBoxes.set(`${b.type}: ${b.value}`,{box:[...b.frame_box],at:now});
     for (const p of result.product_matches||[]) {
       const key=`${p.barcode_type}: ${p.barcode}`;
       if (codes.has(key)) t.products.set(key,p);

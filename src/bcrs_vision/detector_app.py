@@ -912,6 +912,7 @@ def make_handler(
     product_catalog: dict[str, dict[str, Any]] | None = None,
     mark_preview: MarkPreview | None = None,
     condition_preview=None,
+    closeup_type=None,
 ) -> type[BaseHTTPRequestHandler]:
     product_catalog = product_catalog or {}
     web = files("bcrs_vision").joinpath("detector_web")
@@ -920,8 +921,10 @@ def make_handler(
         "/detector.css": ("detector.css", "text/css; charset=utf-8"),
         "/detector.js": ("detector.js", "text/javascript; charset=utf-8"),
         "/container-tracks.js": ("container-tracks.js", "text/javascript; charset=utf-8"),
+        "/verdict.js": ("verdict.js", "text/javascript; charset=utf-8"),
                 "/inspection-report.js": ("inspection-report.js", "text/javascript; charset=utf-8"),
         "/live-boxes.js": ("live-boxes.js", "text/javascript; charset=utf-8"),
+        "/closeup-rolling.js": ("closeup-rolling.js", "text/javascript; charset=utf-8"),
         "/figtree.woff2": ("figtree.woff2", "font/woff2"),
         "/theme.js": ("theme.js", "text/javascript; charset=utf-8"),
     }
@@ -935,7 +938,8 @@ def make_handler(
                     {"status": "ready", "model": detector.model_name,
                      "catalog_products": len(product_catalog),
                      "experimental_mark_available": mark_preview is not None,
-                     "experimental_condition_available": condition_preview is not None},
+                     "experimental_condition_available": condition_preview is not None,
+                     "experimental_closeup_available": closeup_type is not None},
                 )
                 return
             if route in assets:
@@ -946,7 +950,8 @@ def make_handler(
 
         def do_POST(self) -> None:
             route = unquote(self.path.split("?", 1)[0])
-            if route not in {"/api/detect", "/api/mark-preview", "/api/barcode", "/api/condition"}:
+            if route not in {"/api/detect", "/api/mark-preview", "/api/barcode", "/api/condition",
+                             "/api/closeup-type"}:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             try:
@@ -964,6 +969,11 @@ def make_handler(
                 if (test_mark or route == "/api/mark-preview") and mark_preview is None:
                     raise ValueError("Experimental mark model is not loaded")
                 image_bytes = self.rfile.read(length)
+                if route == "/api/closeup-type":
+                    if closeup_type is None:
+                        raise ValueError("Close-up type model is not loaded")
+                    self._send_json(HTTPStatus.OK, closeup_type.predict(image_bytes))
+                    return
                 if route == "/api/condition":
                     if condition_preview is None:
                         raise ValueError("Experimental condition model is not loaded")
@@ -1059,12 +1069,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--device", default="0", help="GPU index such as 0, mps on Apple Silicon, or cpu")
     parser.add_argument("--confidence", type=float, default=0.10)
-    parser.add_argument("--display-confidence", type=float, default=0.10,
+    parser.add_argument("--display-confidence", type=float, default=0.30,
                         help="Minimum displayed single-container score; batch count uses at least 0.30")
     parser.add_argument("--port", type=int, default=8768)
     parser.add_argument("--product-catalog", type=Path, help="Optional photo-checked product-volume JSON catalog")
     parser.add_argument("--mark-weights", type=Path, help="Optional mark detections; never establishes refund eligibility")
     parser.add_argument("--condition-weights", type=Path, help="Experimental public-only plastic bottle shape classifier")
+    parser.add_argument("--closeup-weights", type=Path, help="Experimental bottle/can classifier for containers held close to the camera")
     args = parser.parse_args(argv)
     detector = UltralyticsDetector(
         args.weights,
@@ -1081,8 +1092,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         preview.lock = detector._lock
     from bcrs_vision.condition_preview import ConditionPreview
     condition = ConditionPreview(args.condition_weights) if args.condition_weights else None
+    from bcrs_vision.closeup_type import CloseupType
+    closeup = CloseupType(args.closeup_weights) if args.closeup_weights else None
     handler = make_handler(detector, product_catalog=load_product_catalog(args.product_catalog),
-                           mark_preview=preview, condition_preview=condition)
+                           mark_preview=preview, condition_preview=condition, closeup_type=closeup)
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
         print(f"Detector app: http://127.0.0.1:{server.server_port}", flush=True)
         try:

@@ -3,9 +3,9 @@
   "models": [
     {
       "role": "container",
-      "path": "runs/detect/pilot50-yolo26n-seed3001/weights/best.pt",
-      "size_bytes": 5374853,
-      "sha256": "1b976034fec47fc919c0150fde6419394d413ca7a342ecff4bd1c77967b27e1d"
+      "path": "runs/detect/drive-v2-negatives-seed3002/weights/best.pt",
+      "size_bytes": 5375045,
+      "sha256": "fde3b4dc188dc77b20b9da2d7fce2844ff2a6b171fb1901f6cf9173cdc950d2c"
     },
     {
       "role": "bcrs_mark",

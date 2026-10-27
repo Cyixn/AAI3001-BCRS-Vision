@@ -35,24 +35,36 @@ def evaluate(weights: Path, dataset: Path, split: str = "test") -> dict:
                            [(cx - bw / 2) * width, (cy - bh / 2) * height,
                             (cx + bw / 2) * width, (cy + bh / 2) * height]))
         result = detector.predict(image_path.read_bytes(), fast=True)
-        detections = result["detections"]
-        matched = set()
-        for truth_class, truth_box in truths:
-            choices = [(index, iou(truth_box, detection["bbox_xyxy"]))
-                       for index, detection in enumerate(detections)
-                       if index not in matched and detection["class_name"] == truth_class]
-            if choices:
-                index, overlap = max(choices, key=lambda item: item[1])
-                if overlap >= 0.5:
-                    matched.add(index)
         rows.append({"image": image_path.name, "truth": len(truths),
-                     "correct": len(matched), "extra": len(detections) - len(matched),
+                     **match_image(truths, result["detections"]),
                      "inference_ms": result["inference_ms"]})
     return {"weights": str(weights), "split": split,
             "images": len(rows), "correct": sum(row["correct"] for row in rows),
             "truth": sum(row["truth"] for row in rows),
             "extra": sum(row["extra"] for row in rows),
+            "correct_by_class": {c: sum(row["correct_by_class"][c] for row in rows) for c in CLASSES},
+            "truth_by_class": {c: sum(row["truth_by_class"][c] for row in rows) for c in CLASSES},
             "rows": rows}
+
+
+CLASSES = ("plastic_bottle", "metal_can")
+
+
+def match_image(truths: list[tuple[str, list[float]]], detections: list[dict]) -> dict:
+    """Greedy same-class matching at IoU >= 0.5, counted per class."""
+    matched = set()
+    correct = {c: 0 for c in CLASSES}
+    for truth_class, truth_box in truths:
+        choices = [(index, iou(truth_box, detection["bbox_xyxy"]))
+                   for index, detection in enumerate(detections)
+                   if index not in matched and detection["class_name"] == truth_class]
+        if choices:
+            index, overlap = max(choices, key=lambda item: item[1])
+            if overlap >= 0.5:
+                matched.add(index)
+                correct[truth_class] += 1
+    return {"correct": len(matched), "extra": len(detections) - len(matched), "correct_by_class": correct,
+            "truth_by_class": {c: sum(1 for t, _ in truths if t == c) for c in CLASSES}}
 
 
 def main() -> None:

@@ -6,6 +6,7 @@ let liveScanning = false, stillView = false, liveSession = 0, liveTimer = null;
 let detectorPending = false, detailRequest = null, sourceBusy = false;
 let markAvailable = false, conditionAvailable = false, modelName = 'unknown';
 let updateTimes = [], latestFrame = null, conditionOnly = null;
+let closeupAvailable = false, closeupPending = false, closeupState = {history: []};
 let sourceKind='none', liveSourceKey='', searchView=0, searchViews=48, liveTurn=0, cameraConnecting=false, activeCameraLabel='Camera';
 const cards = new Map();
 // The batch keeps finished item results across photos, stills and live adds.
@@ -102,7 +103,7 @@ function queueDetail(session) {
   if(candidates.length) launchDetail(candidates[0],$('camera'),session);
 }
 function pauseLive() {
-  liveScanning=false; liveSession++; clearTimeout(liveTimer); liveTimer=null;
+  liveScanning=false; liveSession++; clearTimeout(liveTimer); liveTimer=null; resetCloseup();
   $('scan-button').textContent='Resume live scan'; $('live-dot').classList.remove('active');
   $('live-status-text').textContent=cameraStream?'Paused':'Not scanning';
 }
@@ -134,7 +135,7 @@ async function detectLive(session) {
     updateTimes.push(now()); updateTimes=updateTimes.filter(time=>now()-time<2000);
     $('update-rate').textContent=updateTimes.length>1 ? `${((updateTimes.length-1)*1000/(updateTimes.at(-1)-updateTimes[0])).toFixed(1)} Hz`:'—';
     $('timing').textContent=`${Math.round(result.inference_ms)} ms/frame`;
-    render(); queueDetail(session);
+    render(); queueDetail(session); queueCloseup(blob, session);
   } catch(error) {if(session===liveSession) say(error.message);}
   finally {detectorPending=false; if(liveScanning && session===liveSession) liveTimer=setTimeout(()=>detectLive(session),0);}
 }
@@ -213,9 +214,31 @@ function disconnectCamera() {
   // Freeze the last observations for review; fresh camera connections start new tracks.
   stillView=true; render();
 }
+// Close-up type: one request per analysed live frame at most, never two in flight.
+function queueCloseup(blob, session) {
+  if (!closeupAvailable || closeupPending) return;
+  closeupPending = true;
+  requestImage('/api/closeup-type', blob).then(result => {
+    if (session !== liveSession) return;
+    closeupState = rollingCloseupType(closeupState.history, {probabilities: result.probabilities, at: now()}, now());
+    showCloseup();
+  }).catch(() => {}).finally(() => { closeupPending = false; });
+}
+// Re-run the window without a new sample so a stalled detector cannot leave an old type on screen.
+function showCloseup() {
+  const box = $('closeup-type');
+  if (!box || !closeupState.history.length) return;
+  closeupState = closeupReadout(closeupState.history, now());
+  box.hidden = !closeupState.history.length;
+  box.textContent = closeupState.label
+    ? `Close-up: ${typeTitle(closeupState.label)} ${Math.round(closeupState.confidence * 100)}%`
+    : 'Close-up: Container';
+}
+setInterval(showCloseup, 250);
+function resetCloseup() { closeupState = {history: []}; const box = $('closeup-type'); if (box) box.hidden = true; }
 function clearTracks() {
   for(const t of tracks.items.values())releaseThumb(t.thumbnail);
-  tracks.clear(); cards.clear(); conditionOnly=null; latestFrame=null;
+  tracks.clear(); cards.clear(); conditionOnly=null; latestFrame=null; resetCloseup();
   $('track-list').replaceChildren(); $('live-overlay').replaceChildren();
   document.getElementById('still-overlay')?.replaceChildren(); render();
   say('Tracks cleared. New items get new IDs.');
@@ -224,12 +247,20 @@ function element(tag,className,text) {
   const el=document.createElement(tag); if(className) el.className=className;
   if(text!==undefined) el.textContent=text; return el;
 }
+const verdictFrameSize=()=>latestFrame?[latestFrame.width,latestFrame.height]:[1,1];
+function itemVerdict(t,checks,damage) {
+  return containerVerdict(t,{still:stillView,markAvailable,frameSize:verdictFrameSize(),checks,damage});
+}
+function verdictTitle(v,type) {
+  return v.verdict==='rejected'?`${typeTitle(v.listedType)} by barcode, camera sees ${typeWord(v.listedType==='metal_can'?'plastic_bottle':'metal_can')}`:typeTitle(type);
+}
 function createCard(t) {
   const card=element('article','track-card'); card.dataset.trackId=t.id; card.style.setProperty('--track-colour',t.colour);
   const head=element('div','track-head'), thumb=element('img','track-thumb'); thumb.alt='Container crop'; thumb.hidden=true;
   const identity=element('div','track-identity'), heading=element('h3'), id=element('span','track-id',`#${String(t.id).padStart(2,'0')}`);
   const title=element('span','track-title','Container'), summary=element('span','track-progress');
   heading.append(id,title); identity.append(heading); head.append(thumb,identity,summary);
+  const verdict=element('p','track-verdict','Not accepted, try again'); verdict.dataset.verdict='try_again';
   const damage=element('div','damage'), damageTop=element('div','damage-top');
   const damageValue=element('strong','damage-value','—'), damageNote=element('small','damage-note','Not measured yet');
   damageTop.append(element('span','damage-label','Damage'),damageValue,damageNote);
@@ -244,8 +275,8 @@ function createCard(t) {
   });
   const foot=element('div','track-foot'), tech=element('details','track-tech'), techBody=element('p');
   tech.append(element('summary','','Technical details'),techBody);
-  card.append(head,damage,list,foot,tech); $('track-list').append(card);
-  return {card,thumb,title,summary,rows,foot,techBody,damage,damageValue,damageNote,damageBar,damageFill};
+  card.append(head,verdict,damage,list,foot,tech); $('track-list').append(card);
+  return {card,verdict,thumb,title,summary,rows,foot,techBody,damage,damageValue,damageNote,damageBar,damageFill};
 }
 function updateCard(t,time) {
   let c=cards.get(t.id); if(!c){c=createCard(t);cards.set(t.id,c);}
@@ -261,8 +292,10 @@ function updateCard(t,time) {
     row.name.textContent=check.name;row.detail.textContent=check.detail;});
   // Count only the checks that apply to this item (a can has no bottle-shape check).
   c.summary.textContent=`${checks.filter(check=>check.state==='pass').length} of ${checks.filter(check=>check.state!=='unavailable').length}`;
-  const damage=trackDamage(t), state=itemState(checks,damage);
-  t.itemState=state; t.damage=damage;
+  const damage=trackDamage(t), state=itemState(checks,damage), v=itemVerdict(t,checks,damage);
+  t.itemState=state; t.damage=damage; t.verdict=v;
+  c.verdict.dataset.verdict=v.verdict; c.verdict.textContent=`${VERDICT_COPY[v.verdict]}: ${v.reason}`;
+  c.title.textContent=` ${verdictTitle(v,type)}`;
   c.summary.dataset.state=state; c.card.dataset.state=state; c.card.dataset.group=groupOf(state);
   // The condition model only looks at plastic bottles, so a can without a reading is "not checked", not "not yet".
   const notForCans=!damage && type==='metal_can';
@@ -398,7 +431,8 @@ function addToBatch(source) {
     // Adding the same live track again updates its record instead of counting it twice.
     let record=t.batchKey && batch.get(t.batchKey);
     if(!record){record={key:`b${++batchSeq}`,number:batchSeq};t.batchKey=record.key;added++;}
-    Object.assign(record,{source,colour:t.colour,type,title:typeTitle(type),state:itemState(checks,damage),damage,
+    const verdict=itemVerdict(t,checks,damage);
+    Object.assign(record,{source,colour:t.colour,type,title:verdictTitle(verdict,type),state:itemState(checks,damage),damage,verdict,
       checks:checks.map(({name,state,detail})=>({name,state,detail})),barcode:read.code,product:read.product?.name || null,
       thumbnail:t.thumbnail || null,saved_at:new Date().toISOString()});
     if(record.thumbnail)batchThumbs.add(record.thumbnail);
@@ -490,11 +524,13 @@ async function testConditionPhoto(blob) {
   }catch(error){if(session===liveSession)say(error.message);}finally{sourceBusy=false;}
 }
 function exportScan() {
-  const report={schema_version:2,created_at:new Date().toISOString(),model:modelName,source_pixels:$('source-resolution').textContent,
+  const report={schema_version:3,official_refund_decision:false,created_at:new Date().toISOString(),model:modelName,source_pixels:$('source-resolution').textContent,
     acceptance_verified:false,emptiness_verified:false,condition_experimental:true,condition_photo_test:conditionOnly,
-    items:tracks.visible(now(),stillView || !liveScanning).map(t=>({id:t.id,colour:t.colour,in_view:t.current,bbox:t.box,
+    items:tracks.visible(now(),stillView || !liveScanning).map(t=>{
+      const checks=trackChecklist(t,now(),{still:stillView,markAvailable,conditionAvailable,conditionEnabled:$('condition-test').checked}),damage=trackDamage(t);
+      return {id:t.id,colour:t.colour,in_view:t.current,bbox:t.box,
       type:t.type,detector_score:t.score,barcode_reads:Object.fromEntries(t.codes),product:trackProduct(t,stillView).product,
-      bcrs_mark:t.mark,bottle_shape:t.condition,damage:trackDamage(t),checks:trackChecklist(t,now(),{still:stillView,markAvailable,conditionAvailable,conditionEnabled:$('condition-test').checked})})),
+      bcrs_mark:t.mark,bottle_shape:t.condition,damage,checks,verdict:itemVerdict(t,checks,damage)};}),
     batch:{summary:batchSummary(),items:[...batch.values()].map(({thumbnail,...record})=>record)}};
   const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),link=element('a');
   link.href=url;link.download=`bcrs-scan-${Date.now()}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -538,7 +574,7 @@ function tickClock() {
 }
 tickClock();setInterval(tickClock,1000);
 fetch('/api/health').then(response=>response.json()).then(health=>{
-  modelName=health.model;markAvailable=Boolean(health.experimental_mark_available);conditionAvailable=Boolean(health.experimental_condition_available);
+  modelName=health.model;markAvailable=Boolean(health.experimental_mark_available);conditionAvailable=Boolean(health.experimental_condition_available);closeupAvailable=Boolean(health.experimental_closeup_available);
   if(health.status!=='ready')say('The detection model is offline. Restart the scanner to load it.');
   $('condition-controls').hidden=!conditionAvailable;render();
 }).catch(()=>{say('The local analysis server is unavailable.');});

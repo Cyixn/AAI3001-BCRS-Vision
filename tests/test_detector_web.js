@@ -22,7 +22,7 @@ function scanner(){
  const context=vm.createContext({console,Image:ImageElement,document:{getElementById:element,createElement:()=>new Element(),createElementNS:()=>new Element()},
   performance:{now:()=>time},AbortController,URL:{createObjectURL:()=>'',revokeObjectURL(){}},Blob,
   setTimeout:()=>1,clearTimeout(){},setInterval(){},fetch:async()=>({ok:true,json:async()=>({status:'ready',model:'test',experimental_mark_available:true,experimental_condition_available:true})})});
- for(const name of ['container-tracks.js','detector.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/bcrs_vision/detector_web',name),'utf8'),context);
+ for(const name of ['container-tracks.js','verdict.js','detector.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/bcrs_vision/detector_web',name),'utf8'),context);
  return {run:code=>vm.runInContext(code,context),element,advance:ms=>time+=ms};
 }
 const frame={width:1000,height:1000,detections:[{class_name:'plastic_bottle',confidence:.85,bbox_xyxy:[100,100,300,900]},{class_name:'metal_can',confidence:.9,bbox_xyxy:[600,200,850,800]}]};
@@ -135,4 +135,22 @@ test('a discovered bottle reuses its successful search context for live tracking
  $('camera').videoWidth=1920;$('camera').videoHeight=1080;
  let requested;fetch=async url=>{requested=url;return {ok:true,json:async()=>({width:1920,height:1080,detections:[],inference_ms:20})}};`);
  await s.run('detectLive(1)');assert.match(s.run('requested'),/search=19/);assert.doesNotMatch(s.run('requested'),/focus=/);
+});
+
+const webFile=name=>fs.readFileSync(path.join(__dirname,'../src/bcrs_vision/detector_web',name),'utf8');
+test('index loads verdict.js before detector.js and states the limitations',()=>{
+ const html=webFile('index.html');
+ assert.ok(html.indexOf('/verdict.js')>0 && html.indexOf('/verdict.js')<html.indexOf('/detector.js'));
+ assert.match(html,/No weight or emptiness check\. Product list is from team photos, not the official BCRS registry\./);
+});
+test('scan export is schema 3 and never an official refund decision',()=>{
+ const js=webFile('detector.js');
+ assert.match(js,/schema_version:3/);assert.match(js,/official_refund_decision:false/);
+});
+test('each card shows a verdict headline, and batch records keep it',()=>{
+ const s=scanner();s.run(`stillView=true;tracks.update(${JSON.stringify(frame)},0,true);render();`);
+ assert.equal(s.run('cards.get(1).verdict.dataset.verdict'),'try_again');
+ assert.match(s.run('cards.get(1).verdict.textContent'),/Not accepted, try again/);
+ s.run('addToBatch("test")');
+ assert.equal(s.run('[...batch.values()][0].verdict.verdict'),'try_again');
 });

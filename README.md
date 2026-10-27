@@ -117,12 +117,15 @@ another machine:
 
 | Role | Checkpoint |
 | --- | --- |
-| Bottle/can detector | `runs/detect/pilot50-yolo26n-seed3001/weights/best.pt` |
+| Bottle/can detector | `runs/detect/drive-v2-negatives-seed3002/weights/best.pt` |
 | BCRS mark detector | `runs/detect/deposit-mark-oct1-v3-960/weights/best.pt` |
 | Experimental intact/crushed shape classifier | `runs/condition/warp-mobilenet-v1/best.pt` |
 | Face-proposal rejection | `src/bcrs_vision/models/face_detection_yunet_2023mar.onnx` |
 
 Checksums and exact sizes are recorded in [the runtime model manifest](configs/runtime-models.json).
+The earlier detector, `runs/detect/pilot50-yolo26n-seed3001/weights/best.pt`, stays in
+Git as the starting point and comparison baseline; see
+[the retrain note](docs/experiments/catalog-negatives-retrain-2026-10-27.md).
 These selected files are intentionally tracked despite the general model/run
 ignore rules. Raw images, downloaded datasets, caches, optimizer checkpoints and
 unused training runs are not included. Model files retain their upstream model

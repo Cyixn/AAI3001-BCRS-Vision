@@ -505,12 +505,15 @@ class DetectorAppTests(unittest.TestCase):
             self.assertNotIn(b"human-assisted", page)
             self.assertNotIn(b'id="human-review"', page)
             self.assertIn(b"/container-tracks.js", page)
+            self.assertIn(b"/verdict.js", page)
             self.assertNotIn(b"Mark model details", page)
             self.assertNotIn(b'id="mark-test"', page)
             self.assertIn(b"Export scan", page)
             self.assertIn(b"Test a cropped bottle photo", page)
         with urlopen(self.base + "/container-tracks.js") as response:
             self.assertIn(b"ContainerTracks", response.read())
+        with urlopen(self.base + "/verdict.js") as response:
+            self.assertIn(b"containerVerdict", response.read())
         with urlopen(self.base + "/inspection-report.js") as response:
             self.assertIn(b"buildInspectionReport", response.read())
         with urlopen(self.base + "/live-boxes.js") as response:
@@ -536,6 +539,37 @@ class DetectorAppTests(unittest.TestCase):
         request = Request(self.base + "/api/condition", data=b"test-image", headers={"Content-Type": "image/jpeg"})
         with self.assertRaises(HTTPError) as error: urlopen(request)
         self.assertEqual(error.exception.code, 400)
+
+    def test_closeup_route_absent_without_weights(self):
+        with urlopen(self.base + "/api/health") as response:
+            self.assertFalse(json.load(response)["experimental_closeup_available"])
+        request = Request(self.base + "/api/closeup-type", data=b"test-image", headers={"Content-Type": "image/jpeg"})
+        with self.assertRaises(HTTPError) as error: urlopen(request)
+        self.assertEqual(error.exception.code, 400)
+        with urlopen(self.base + "/closeup-rolling.js") as response:
+            self.assertIn(b"rollingCloseupType", response.read())
+        with urlopen(self.base + "/") as response:
+            self.assertIn(b"/closeup-rolling.js", response.read())
+
+    def test_closeup_route_returns_model_output(self):
+        calls = []
+        class Closeup:
+            def predict(self, image):
+                calls.append(image)
+                return {"probabilities": {"plastic_bottle": .05, "metal_can": .9, "other": .05},
+                        "label": "metal_can", "confidence": .9, "experimental": True}
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.detector, closeup_type=Closeup()))
+        worker = threading.Thread(target=server.serve_forever, daemon=True); worker.start()
+        try:
+            base = f"http://127.0.0.1:{server.server_port}"
+            with urlopen(base + "/api/health") as response:
+                self.assertTrue(json.load(response)["experimental_closeup_available"])
+            request = Request(base + "/api/closeup-type", data=b"test-image", headers={"Content-Type": "image/jpeg"})
+            with urlopen(request) as response:
+                self.assertEqual(json.load(response)["label"], "metal_can")
+            self.assertEqual(calls, [b"test-image"])
+        finally:
+            server.shutdown(); server.server_close(); worker.join(timeout=2)
 
     def test_raw_image_upload_returns_detections(self):
         request = Request(
