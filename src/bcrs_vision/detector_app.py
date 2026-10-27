@@ -24,10 +24,10 @@ DEFAULT_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def default_container_weights(root: Path = REPO_ROOT) -> Path:
-    """The bottle/can detector listed in configs/runtime-models.json."""
+def manifest_weights(role: str, root: Path = REPO_ROOT) -> Path:
+    """The model listed for this role in configs/runtime-models.json."""
     manifest = json.loads((root / "configs" / "runtime-models.json").read_text(encoding="utf-8"))
-    path = next(m["path"] for m in manifest["models"] if m["role"] == "container")
+    path = next(m["path"] for m in manifest["models"] if m["role"] == role)
     return root / path
 
 
@@ -1082,12 +1082,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="Minimum displayed single-container score; batch count uses at least 0.30")
     parser.add_argument("--port", type=int, default=8768)
     parser.add_argument("--product-catalog", type=Path, help="Optional photo-checked product-volume JSON catalog")
-    parser.add_argument("--mark-weights", type=Path, help="Optional mark detections; never establishes refund eligibility")
-    parser.add_argument("--condition-weights", type=Path, help="Experimental public-only plastic bottle shape classifier")
+    parser.add_argument("--mark-weights", type=Path, help="BCRS mark detector; never establishes refund eligibility. "
+                        "Default: the bcrs_mark model in configs/runtime-models.json")
+    parser.add_argument("--condition-weights", type=Path, help="Experimental public-only plastic bottle shape classifier. "
+                        "Default: the bottle_shape_experimental model in configs/runtime-models.json")
     parser.add_argument("--closeup-weights", type=Path, help="Experimental bottle/can classifier for containers held close to the camera")
     args = parser.parse_args(argv)
-    weights = args.weights or default_container_weights()
-    print(f"Container model: {weights}", flush=True)
+    weights = args.weights or manifest_weights("container")
+    args.mark_weights = args.mark_weights or manifest_weights("bcrs_mark")
+    args.condition_weights = args.condition_weights or manifest_weights("bottle_shape_experimental")
+    print(f"Container model: {weights}\nMark model: {args.mark_weights}\n"
+          f"Shape model: {args.condition_weights}", flush=True)
     detector = UltralyticsDetector(
         weights,
         device=args.device,
