@@ -2,6 +2,8 @@
 
 base:  container-drive-v1 + checked drive-queue boxes reviewed after v1 (train only).
 gdino: base + single-box Kaggle photos + user-confirmed logo close-up crops (train only).
+catalog: gdino + skipped logo close-ups typed by the user's product-list check (train only).
+negatives: catalog + webcam frames with no container, as images without boxes (train only).
 Val and test are exactly those of container-drive-v1.
 """
 from __future__ import annotations
@@ -11,6 +13,8 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+
+from PIL import Image
 
 from bcrs_vision.data.yolo import export_yolo_dataset
 from bcrs_vision.grounding_labels import crop_around, kaggle_records, upright
@@ -90,13 +94,53 @@ def logo_records(queue: list[dict], detections: dict[str, dict], images_root: Pa
     return records
 
 
+def catalog_logo_rows(queue: list[dict], catalog: list[dict], detections: dict[str, dict],
+                      excluded_barcodes: set[str]) -> list[dict]:
+    """Skipped close-ups whose type the user checked in the product list.
+
+    Type comes from the catalog entry; the box is the largest Grounding DINO box (the held container).
+    Test products and photos listed under two types are left out.
+    """
+    types: dict[str, set] = {}
+    for entry in catalog:
+        for path in entry["evidence_images"]:
+            key = path.removeprefix("data/")
+            types.setdefault(key, set()).add(
+                None if entry["barcode"] in excluded_barcodes else entry["container_class"])
+    rows = []
+    for row in queue:
+        found = types.get(row["image_path"], set())
+        boxes = detections.get(row["image_path"], {}).get("boxes", [])
+        if row["status"] != "skip" or len(found) != 1 or None in found or not boxes:
+            continue
+        box = max((b["bbox_xyxy"] for b in boxes), key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+        rows.append({**row, "status": "checked", "class_name": found.pop(), "bbox_xyxy": box})
+    return rows
+
+
+def negative_records(frames_dir: Path, images_root: Path) -> list[dict]:
+    """Webcam frames with no container (one subfolder per clip): train images with no boxes."""
+    records = []
+    for path in sorted(frames_dir.glob("*/*.jpg")):
+        clip = path.parent.name
+        with Image.open(path) as image:
+            width, height = image.size
+        records.append({
+            "image_id": f"neg-{clip}-{path.stem}", "image_path": path.relative_to(images_root).as_posix(),
+            "width": width, "height": height, "collector_id": "NEG", "container_ids": [f"neg-{clip}"],
+            "session_id": f"neg-{clip}", "objects": [], "review_status": "reviewed", "split": "train"})
+    return records
+
+
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--variant", choices=("base", "gdino"), required=True)
+    parser.add_argument("--variant", choices=("base", "gdino", "catalog", "negatives"), required=True)
+    parser.add_argument("--negative-frames", type=Path, default=Path("data/interim/no-container-frames/train"))
+    parser.add_argument("--catalog", type=Path, default=Path("src/bcrs_vision/product_catalog.json"))
     parser.add_argument("--output", type=Path)
     parser.add_argument("--images-root", type=Path, default=Path("data"))
     parser.add_argument("--annotations", type=Path, default=Path("data/annotations"))
@@ -113,15 +157,22 @@ def main() -> None:
     excluded = test_barcodes(v1, root)
     records = base_records(v1, read_jsonl(a / "drive-2026-10-26-queue.jsonl"), excluded)
     counts: Counter = Counter()
-    if args.variant == "gdino":
+    if args.variant in ("gdino", "catalog", "negatives"):
         test_hashes = {sha256(root / r["image_path"]) for r in v1 if r["split"] == "test"}
         detections = {d["path"]: d for d in read_jsonl(args.kaggle_detections)}
         manifest = json.loads(args.kaggle_manifest.read_text(encoding="utf-8"))
         kaggle, kaggle_counts = kaggle_records(manifest, detections, test_hashes, root)
         counts.update({f"kaggle_{k}": v for k, v in kaggle_counts.items()})
         logo_detections = {d["path"]: d for d in read_jsonl(args.logo_detections)}
-        records += kaggle + logo_records(read_jsonl(a / "logo-closeups-queue.jsonl"), logo_detections, root,
-                                         root / "interim" / "logo-crops", counts)
+        logo_queue = read_jsonl(a / "logo-closeups-queue.jsonl")
+        if args.variant in ("catalog", "negatives"):
+            catalog = json.loads(args.catalog.read_text(encoding="utf-8"))
+            logo_queue += catalog_logo_rows(logo_queue, catalog, logo_detections, excluded)
+        records += kaggle + logo_records(logo_queue, logo_detections, root, root / "interim" / "logo-crops", counts)
+        if args.variant == "negatives":
+            negatives = negative_records(args.negative_frames.resolve(), root)
+            counts["negative_frames"] = len(negatives)
+            records += negatives
     before = len(records)
     records = balance_cans(records)
     counts["can_copies"] = len(records) - before

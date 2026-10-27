@@ -1069,7 +1069,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--device", default="0", help="GPU index such as 0, mps on Apple Silicon, or cpu")
     parser.add_argument("--confidence", type=float, default=0.10)
-    parser.add_argument("--display-confidence", type=float, default=0.10,
+    parser.add_argument("--display-confidence", type=float, default=0.30,
                         help="Minimum displayed single-container score; batch count uses at least 0.30")
     parser.add_argument("--port", type=int, default=8768)
     parser.add_argument("--product-catalog", type=Path, help="Optional photo-checked product-volume JSON catalog")
