@@ -247,12 +247,20 @@ function element(tag,className,text) {
   const el=document.createElement(tag); if(className) el.className=className;
   if(text!==undefined) el.textContent=text; return el;
 }
+const verdictFrameSize=()=>latestFrame?[latestFrame.width,latestFrame.height]:[1,1];
+function itemVerdict(t,checks,damage) {
+  return containerVerdict(t,{still:stillView,markAvailable,frameSize:verdictFrameSize(),checks,damage});
+}
+function verdictTitle(v,type) {
+  return v.verdict==='rejected'?`${typeTitle(v.listedType)} by barcode, camera sees ${typeWord(v.listedType==='metal_can'?'plastic_bottle':'metal_can')}`:typeTitle(type);
+}
 function createCard(t) {
   const card=element('article','track-card'); card.dataset.trackId=t.id; card.style.setProperty('--track-colour',t.colour);
   const head=element('div','track-head'), thumb=element('img','track-thumb'); thumb.alt='Container crop'; thumb.hidden=true;
   const identity=element('div','track-identity'), heading=element('h3'), id=element('span','track-id',`#${String(t.id).padStart(2,'0')}`);
   const title=element('span','track-title','Container'), summary=element('span','track-progress');
   heading.append(id,title); identity.append(heading); head.append(thumb,identity,summary);
+  const verdict=element('p','track-verdict','Not accepted, try again'); verdict.dataset.verdict='try_again';
   const damage=element('div','damage'), damageTop=element('div','damage-top');
   const damageValue=element('strong','damage-value','—'), damageNote=element('small','damage-note','Not measured yet');
   damageTop.append(element('span','damage-label','Damage'),damageValue,damageNote);
@@ -267,8 +275,8 @@ function createCard(t) {
   });
   const foot=element('div','track-foot'), tech=element('details','track-tech'), techBody=element('p');
   tech.append(element('summary','','Technical details'),techBody);
-  card.append(head,damage,list,foot,tech); $('track-list').append(card);
-  return {card,thumb,title,summary,rows,foot,techBody,damage,damageValue,damageNote,damageBar,damageFill};
+  card.append(head,verdict,damage,list,foot,tech); $('track-list').append(card);
+  return {card,verdict,thumb,title,summary,rows,foot,techBody,damage,damageValue,damageNote,damageBar,damageFill};
 }
 function updateCard(t,time) {
   let c=cards.get(t.id); if(!c){c=createCard(t);cards.set(t.id,c);}
@@ -284,8 +292,10 @@ function updateCard(t,time) {
     row.name.textContent=check.name;row.detail.textContent=check.detail;});
   // Count only the checks that apply to this item (a can has no bottle-shape check).
   c.summary.textContent=`${checks.filter(check=>check.state==='pass').length} of ${checks.filter(check=>check.state!=='unavailable').length}`;
-  const damage=trackDamage(t), state=itemState(checks,damage);
-  t.itemState=state; t.damage=damage;
+  const damage=trackDamage(t), state=itemState(checks,damage), v=itemVerdict(t,checks,damage);
+  t.itemState=state; t.damage=damage; t.verdict=v;
+  c.verdict.dataset.verdict=v.verdict; c.verdict.textContent=`${VERDICT_COPY[v.verdict]}: ${v.reason}`;
+  c.title.textContent=` ${verdictTitle(v,type)}`;
   c.summary.dataset.state=state; c.card.dataset.state=state; c.card.dataset.group=groupOf(state);
   // The condition model only looks at plastic bottles, so a can without a reading is "not checked", not "not yet".
   const notForCans=!damage && type==='metal_can';
@@ -421,7 +431,8 @@ function addToBatch(source) {
     // Adding the same live track again updates its record instead of counting it twice.
     let record=t.batchKey && batch.get(t.batchKey);
     if(!record){record={key:`b${++batchSeq}`,number:batchSeq};t.batchKey=record.key;added++;}
-    Object.assign(record,{source,colour:t.colour,type,title:typeTitle(type),state:itemState(checks,damage),damage,
+    const verdict=itemVerdict(t,checks,damage);
+    Object.assign(record,{source,colour:t.colour,type,title:verdictTitle(verdict,type),state:itemState(checks,damage),damage,verdict,
       checks:checks.map(({name,state,detail})=>({name,state,detail})),barcode:read.code,product:read.product?.name || null,
       thumbnail:t.thumbnail || null,saved_at:new Date().toISOString()});
     if(record.thumbnail)batchThumbs.add(record.thumbnail);
@@ -513,11 +524,13 @@ async function testConditionPhoto(blob) {
   }catch(error){if(session===liveSession)say(error.message);}finally{sourceBusy=false;}
 }
 function exportScan() {
-  const report={schema_version:2,created_at:new Date().toISOString(),model:modelName,source_pixels:$('source-resolution').textContent,
+  const report={schema_version:3,official_refund_decision:false,created_at:new Date().toISOString(),model:modelName,source_pixels:$('source-resolution').textContent,
     acceptance_verified:false,emptiness_verified:false,condition_experimental:true,condition_photo_test:conditionOnly,
-    items:tracks.visible(now(),stillView || !liveScanning).map(t=>({id:t.id,colour:t.colour,in_view:t.current,bbox:t.box,
+    items:tracks.visible(now(),stillView || !liveScanning).map(t=>{
+      const checks=trackChecklist(t,now(),{still:stillView,markAvailable,conditionAvailable,conditionEnabled:$('condition-test').checked}),damage=trackDamage(t);
+      return {id:t.id,colour:t.colour,in_view:t.current,bbox:t.box,
       type:t.type,detector_score:t.score,barcode_reads:Object.fromEntries(t.codes),product:trackProduct(t,stillView).product,
-      bcrs_mark:t.mark,bottle_shape:t.condition,damage:trackDamage(t),checks:trackChecklist(t,now(),{still:stillView,markAvailable,conditionAvailable,conditionEnabled:$('condition-test').checked})})),
+      bcrs_mark:t.mark,bottle_shape:t.condition,damage,checks,verdict:itemVerdict(t,checks,damage)};}),
     batch:{summary:batchSummary(),items:[...batch.values()].map(({thumbnail,...record})=>record)}};
   const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),link=element('a');
   link.href=url;link.download=`bcrs-scan-${Date.now()}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);

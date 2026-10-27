@@ -505,12 +505,15 @@ class DetectorAppTests(unittest.TestCase):
             self.assertNotIn(b"human-assisted", page)
             self.assertNotIn(b'id="human-review"', page)
             self.assertIn(b"/container-tracks.js", page)
+            self.assertIn(b"/verdict.js", page)
             self.assertNotIn(b"Mark model details", page)
             self.assertNotIn(b'id="mark-test"', page)
             self.assertIn(b"Export scan", page)
             self.assertIn(b"Test a cropped bottle photo", page)
         with urlopen(self.base + "/container-tracks.js") as response:
             self.assertIn(b"ContainerTracks", response.read())
+        with urlopen(self.base + "/verdict.js") as response:
+            self.assertIn(b"containerVerdict", response.read())
         with urlopen(self.base + "/inspection-report.js") as response:
             self.assertIn(b"buildInspectionReport", response.read())
         with urlopen(self.base + "/live-boxes.js") as response:

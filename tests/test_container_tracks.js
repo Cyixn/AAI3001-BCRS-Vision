@@ -93,3 +93,12 @@ test('barcode-only refresh keeps the recent mark geometry but movement and expir
  t.box=[.5,.2,.65,.8];ts.applyDetail(ts.snapshot(t),{},1900,true);
  assert.equal(t.overlays.filter(r=>r.kind==='mark').length,0);
 });
+
+test('codeBoxes keeps the latest box per decoded code',()=>{
+ const ts=new ContainerTracks();ts.update(frame([positions[0]]),0,true);const t=ts.items.get(1);
+ ts.applyDetail(ts.snapshot(t),decoded('111',[.1,.5,.15,.55]),100,true);
+ ts.applyDetail(ts.snapshot(t),decoded('111',[.12,.5,.17,.55]),200,true);
+ assert.deepEqual(t.codeBoxes.get('EAN_13: 111'),{box:[.12,.5,.17,.55],at:200});
+ ts.applyDetail(ts.snapshot(t),{barcode:{barcodes:[{type:'EAN_13',value:'222'}]}},300,true);
+ assert.equal(t.codeBoxes.has('EAN_13: 222'),false);
+});

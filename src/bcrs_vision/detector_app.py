@@ -921,6 +921,7 @@ def make_handler(
         "/detector.css": ("detector.css", "text/css; charset=utf-8"),
         "/detector.js": ("detector.js", "text/javascript; charset=utf-8"),
         "/container-tracks.js": ("container-tracks.js", "text/javascript; charset=utf-8"),
+        "/verdict.js": ("verdict.js", "text/javascript; charset=utf-8"),
                 "/inspection-report.js": ("inspection-report.js", "text/javascript; charset=utf-8"),
         "/live-boxes.js": ("live-boxes.js", "text/javascript; charset=utf-8"),
         "/closeup-rolling.js": ("closeup-rolling.js", "text/javascript; charset=utf-8"),
