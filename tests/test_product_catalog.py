@@ -9,7 +9,8 @@ from bcrs_vision.product_catalog import load_product_catalog, match_barcodes
 class ProductCatalogTests(unittest.TestCase):
     def test_packaged_photo_checked_products_and_match(self):
         catalog = load_product_catalog()
-        self.assertEqual(len(catalog), 3)
+        # The first three hand-checked products must survive every merge.
+        self.assertLessEqual({"8888196176936", "9336243003920", "9336243003951"}, set(catalog))
         matches = match_barcodes([
             {"value": "8888196176936", "type": "EAN_13"},
             {"value": "8888196176936", "type": "EAN_13"},

@@ -1,5 +1,505 @@
 [
   {
+    "barcode": "2100000408559",
+    "name": "L&P Lemon Soft Drink",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_055551813.jpg"
+    ]
+  },
+  {
+    "barcode": "2100000408900",
+    "name": "OKF Sparkling Zero Sugar Lemon",
+    "volume_ml": 350,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054715764.jpg"
+    ]
+  },
+  {
+    "barcode": "2100000409709",
+    "name": "Solo Original Lemon Can",
+    "volume_ml": 375,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_055020213.jpg"
+    ]
+  },
+  {
+    "barcode": "2100000409808",
+    "name": "Waitrose Nas Cloudy Lemonade",
+    "volume_ml": 2000,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_055427058.jpg"
+    ]
+  },
+  {
+    "barcode": "4066600899723",
+    "name": "Paulaner Weissbier",
+    "volume_ml": 500,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260928_181956.jpg"
+    ]
+  },
+  {
+    "barcode": "4897036696057",
+    "name": "Monster Energy (original)",
+    "volume_ml": 355,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_060110232.jpg"
+    ]
+  },
+  {
+    "barcode": "4897036696064",
+    "name": "Monster Energy Ultra (white)",
+    "volume_ml": 355,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_060135999.jpg"
+    ]
+  },
+  {
+    "barcode": "4897036696071",
+    "name": "Monster Juice Mango Loco",
+    "volume_ml": 355,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_060224477.jpg",
+      "data/interim/drive-2026-10-26/C05_Woo_Han_Cong_Justin/IMG_4581.JPG"
+    ]
+  },
+  {
+    "barcode": "4897036696088",
+    "name": "Monster Juice Pipeline Punch",
+    "volume_ml": 355,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_060258602.jpg"
+    ]
+  },
+  {
+    "barcode": "4897036696095",
+    "name": "Monster Ultra Paradise",
+    "volume_ml": 355,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_060324332.jpg"
+    ]
+  },
+  {
+    "barcode": "4897036696101",
+    "name": "Monster Ultra Peachy Keen",
+    "volume_ml": 355,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_4642.JPG",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_4644.JPG",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_060357897.jpg"
+    ]
+  },
+  {
+    "barcode": "4897036696118",
+    "name": "Monster Energy Zero Sugar",
+    "volume_ml": 355,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260926_171954.jpg"
+    ]
+  },
+  {
+    "barcode": "6948960116734",
+    "name": "Stella Artois beer",
+    "volume_ml": 330,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260928_181615.jpg"
+    ]
+  },
+  {
+    "barcode": "6979871880520",
+    "name": "Chi Forest Sparkling Water - Lychee Fizzy",
+    "volume_ml": 480,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C04_Lionel_Lim_Jin_Rong/Chi BARCODE.jpg"
+    ]
+  },
+  {
+    "barcode": "7340131606447",
+    "name": "NOCCO Caribbean",
+    "volume_ml": 330,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_060428209.jpg"
+    ]
+  },
+  {
+    "barcode": "7340131606485",
+    "name": "NOCCO Citrus Elderflower",
+    "volume_ml": 330,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_060500472.jpg"
+    ]
+  },
+  {
+    "barcode": "8002270436857",
+    "name": "San Pellegrino Sparkling Can Drink - Aranciata",
+    "volume_ml": 330,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C04_Lionel_Lim_Jin_Rong/Sanpellegrino BARCODE.jpg",
+      "data/interim/drive-2026-10-26/C04_Lionel_Lim_Jin_Rong/Sanpellegrino BCRS MARK.jpg"
+    ]
+  },
+  {
+    "barcode": "8850228009239",
+    "name": "Red Bull Classic",
+    "volume_ml": 250,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_060849968.jpg"
+    ]
+  },
+  {
+    "barcode": "8850228009253",
+    "name": "Red Bull Engery Drink - 25% Less Sugar",
+    "volume_ml": 250,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_060756786.jpg",
+      "data/interim/drive-2026-10-26/C04_Lionel_Lim_Jin_Rong/Redbull BCRS MARK.jpg"
+    ]
+  },
+  {
+    "barcode": "8859594301725",
+    "name": "Chang Beer Classic",
+    "volume_ml": 490,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260928_181654.jpg"
+    ]
+  },
+  {
+    "barcode": "8881304806831",
+    "name": "Cha Pai Peach Oolong Tea",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C03_Lam_Jing_Hai/BCRS bottles/WhatsApp Image 2026-09-19 at 1.31.45 PM (10).jpeg",
+      "data/interim/drive-2026-10-26/C03_Lam_Jing_Hai/BCRS bottles/WhatsApp Image 2026-09-19 at 1.31.45 PM (11).jpeg",
+      "data/interim/drive-2026-10-26/C03_Lam_Jing_Hai/BCRS bottles/WhatsApp Image 2026-09-19 at 1.31.45 PM (15).jpeg",
+      "data/interim/drive-2026-10-26/C03_Lam_Jing_Hai/BCRS bottles/WhatsApp Image 2026-09-19 at 1.31.45 PM (16).jpeg"
+    ]
+  },
+  {
+    "barcode": "8881304806855",
+    "name": "Cha Pai Grapefruit Jasmine Tea",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260926_171649.jpg"
+    ]
+  },
+  {
+    "barcode": "8883000015852",
+    "name": "Bs Can Beer - Strong Beer Alc 8%",
+    "volume_ml": 490,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260928_181917.jpg"
+    ]
+  },
+  {
+    "barcode": "8885012299886",
+    "name": "C.C. Lemon",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_4627.JPG",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_055101634.jpg"
+    ]
+  },
+  {
+    "barcode": "8885022351017",
+    "name": "C4 Energy Strawberry Watermelon",
+    "volume_ml": 473,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_060723508.jpg"
+    ]
+  },
+  {
+    "barcode": "8885022351048",
+    "name": "C4 Energy Frozen Bombsicle",
+    "volume_ml": 473,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_060642065.jpg"
+    ]
+  },
+  {
+    "barcode": "8885022760109",
+    "name": "Vida Zero Sparkling Flavoured Can Drink - Citrus",
+    "volume_ml": 325,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054844848.jpg"
+    ]
+  },
+  {
+    "barcode": "8885022760130",
+    "name": "Vida Zero Sparkling Flavoured Can Drink - Citrus",
+    "volume_ml": 325,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C04_Lionel_Lim_Jin_Rong/Vida BARCODE.jpg",
+      "data/interim/drive-2026-10-26/C04_Lionel_Lim_Jin_Rong/Vida BCRS MARK.jpg"
+    ]
+  },
+  {
+    "barcode": "8885022760192",
+    "name": "Vida C Sparkling Flavoured Can Drink - Orange",
+    "volume_ml": 325,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C02_Ezra_Teo_Teck_Yong/Cans/PXL_20260920_080115188.jpg",
+      "data/interim/drive-2026-10-26/C02_Ezra_Teo_Teck_Yong/Cans/PXL_20260920_080155687.jpg"
+    ]
+  },
+  {
+    "barcode": "8885022760215",
+    "name": "Vida C Sparkling Flavoured Can Drink - Blackcurrant",
+    "volume_ml": 325,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054918967.jpg"
+    ]
+  },
+  {
+    "barcode": "8886427701285",
+    "name": "Hey Song C&C Passion Fruit Sparkling Drink",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_055151997.jpg"
+    ]
+  },
+  {
+    "barcode": "8886427711284",
+    "name": "Hey Song C&C Yogurt Sparkling Drink",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_055254738.jpg"
+    ]
+  },
+  {
+    "barcode": "8888001742929",
+    "name": "Yeo's Coconut Juice Drink",
+    "volume_ml": 490,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C03_Lam_Jing_Hai/BCRS bottles/WhatsApp Image 2026-09-19 at 1.31.44 PM (12).jpeg",
+      "data/interim/drive-2026-10-26/C03_Lam_Jing_Hai/BCRS bottles/WhatsApp Image 2026-09-19 at 1.31.44 PM (8).jpeg"
+    ]
+  },
+  {
+    "barcode": "8888001743308",
+    "name": "Kickapoo Joy Bottle Drink - Tangy Mango",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C02_Ezra_Teo_Teck_Yong/Bottles/PXL_20260920_072925521.jpg"
+    ]
+  },
+  {
+    "barcode": "8888001743322",
+    "name": "Kickapoo Joy Bottle Drink",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054015621.jpg"
+    ]
+  },
+  {
+    "barcode": "8888017237631",
+    "name": "Tiger beer (white can, 4.2%)",
+    "volume_ml": 490,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260926_172229.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260926_172231.jpg"
+    ]
+  },
+  {
+    "barcode": "8888017390053",
+    "name": "Heineken Original",
+    "volume_ml": 320,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C01_Chia_Yixuan/20260920_190102.jpg",
+      "data/interim/drive-2026-10-26/C01_Chia_Yixuan/20260920_190152.jpg",
+      "data/interim/drive-2026-10-26/C01_Chia_Yixuan/20260920_190200.jpg",
+      "data/interim/drive-2026-10-26/C01_Chia_Yixuan/C01-S01/C01-003/6158777936631239616.jpg"
+    ]
+  },
+  {
+    "barcode": "8888017608400",
+    "name": "Guinness Stout",
+    "volume_ml": 440,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260926_172246.jpg"
+    ]
+  },
+  {
+    "barcode": "8888017995029",
+    "name": "Bullet Super Strong Indian Can Beer",
+    "volume_ml": 490,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260926_172757.jpg"
+    ]
+  },
+  {
+    "barcode": "8888017995036",
+    "name": "Kingfisher Extra Strong",
+    "volume_ml": 490,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260928_181846.jpg"
+    ]
+  },
+  {
+    "barcode": "8888030318171",
+    "name": "Life Bottle Drink - Red Date Tea",
+    "volume_ml": 480,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260928_181734.jpg"
+    ]
+  },
+  {
+    "barcode": "8888030318317",
+    "name": "Life Jasmine Green Tea Bottle Drink - Less Sugar",
+    "volume_ml": 1000,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260928_181801.jpg"
+    ]
+  },
+  {
+    "barcode": "8888030318454",
+    "name": "FairPrice Distilled Drinking Water",
+    "volume_ml": 550,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C02_Ezra_Teo_Teck_Yong/Bottles/PXL_20260920_074314908.jpg"
+    ]
+  },
+  {
+    "barcode": "8888030318577",
+    "name": "FairPrice Drinking Water",
+    "volume_ml": 600,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_4606.JPG",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_4607.JPG",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_4609.JPG",
+      "data/interim/drive-2026-10-26/C03_Lam_Jing_Hai/BCRS bottles/WhatsApp Image 2026-09-19 at 1.31.45 PM (7).jpeg"
+    ]
+  },
+  {
+    "barcode": "8888196124142",
+    "name": "POKKA Jasmine Green Tea",
+    "volume_ml": 300,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C03_Lam_Jing_Hai/BCRS bottles/WhatsApp Image 2026-09-19 at 1.31.44 PM (14).jpeg"
+    ]
+  },
+  {
+    "barcode": "8888196170613",
+    "name": "POKKA Ice Lemon Tea",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C03_Lam_Jing_Hai/BCRS bottles/WhatsApp Image 2026-09-19 at 1.31.44 PM (6).jpeg"
+    ]
+  },
+  {
+    "barcode": "8888196172433",
+    "name": "Pokka Bottle Drink - Ice Lemon Tea",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_5314.jpeg"
+    ]
+  },
+  {
+    "barcode": "8888196173348",
+    "name": "POKKA Jasmine Green Tea",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/WhatsApp Image 2026-09-26 at 9.44.47 PM (2).jpeg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/WhatsApp Image 2026-09-26 at 9.44.47 PM (3).jpeg"
+    ]
+  },
+  {
     "barcode": "8888196176936",
     "name": "Nat's Bee Honey Lemon",
     "volume_ml": 1500,
@@ -8,6 +508,296 @@
     "evidence_images": [
       "data/raw/C01/C01-S01/C01-001/6158777936631239572.jpg",
       "data/raw/C01/C01-S01/C01-001/6158777936631239573.jpg"
+    ]
+  },
+  {
+    "barcode": "8888196184733",
+    "name": "POKKA Sencha Japanese Green Tea, no sugar",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C04_Lionel_Lim_Jin_Rong/SenchaGreen BARCODE.jpg",
+      "data/interim/drive-2026-10-26/C04_Lionel_Lim_Jin_Rong/SenchaGreen BCRS MARK.jpg"
+    ]
+  },
+  {
+    "barcode": "8888196303837",
+    "name": "POKKA Premium Milk Tea Original",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260926_171804.jpg"
+    ]
+  },
+  {
+    "barcode": "8888196902634",
+    "name": "POKKA Jasmine Green Tea No Sugar",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_5309.jpeg"
+    ]
+  },
+  {
+    "barcode": "8888196906335",
+    "name": "POKKA Houjicha Japanese Roasted Tea",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C02_Ezra_Teo_Teck_Yong/Bottles/PXL_20260920_071553411.jpg",
+      "data/interim/drive-2026-10-26/C02_Ezra_Teo_Teck_Yong/Bottles/PXL_20260920_071629489.jpg",
+      "data/interim/drive-2026-10-26/C04_Lionel_Lim_Jin_Rong/SenchaOrange BARCODE.jpg",
+      "data/interim/drive-2026-10-26/C04_Lionel_Lim_Jin_Rong/SenchaOrange BCRS MARK.jpg"
+    ]
+  },
+  {
+    "barcode": "8888196906939",
+    "name": "POKKA Premium Matcha Milk Tea",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_061519697.jpg"
+    ]
+  },
+  {
+    "barcode": "8888200713386",
+    "name": "F & N Flavoured Bottle Drink - Cool Ice Cream Soda",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_055703631.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_055716240.jpg"
+    ]
+  },
+  {
+    "barcode": "8888200713409",
+    "name": "F & N Flavoured Bottle Drink - Sarsi",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_055636771.jpg"
+    ]
+  },
+  {
+    "barcode": "8888200716202",
+    "name": "100PLUS Original",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_061814049.jpg"
+    ]
+  },
+  {
+    "barcode": "8888200716301",
+    "name": "100PLUS Zero Sugar",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_061622640.jpg",
+      "data/interim/drive-2026-10-26/C03_Lam_Jing_Hai/BCRS bottles/WhatsApp Image 2026-09-20 at 11.47.08 PM (3).jpeg",
+      "data/interim/drive-2026-10-26/C03_Lam_Jing_Hai/BCRS bottles/WhatsApp Image 2026-09-20 at 11.47.08 PM (5).jpeg"
+    ]
+  },
+  {
+    "barcode": "8888200716387",
+    "name": "100PLUS Lemon Lime",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_061725158.jpg"
+    ]
+  },
+  {
+    "barcode": "8888200716509",
+    "name": "100PLUS Pro High Protein",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C05_Woo_Han_Cong_Justin/IMG_4585.JPG"
+    ]
+  },
+  {
+    "barcode": "8888200716547",
+    "name": "100PLUS Power Peach (zero sugar)",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_061654118.jpg"
+    ]
+  },
+  {
+    "barcode": "8888200717186",
+    "name": "F & N Ice Mountain Drinking Bottle Water",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/WhatsApp Image 2026-09-26 at 9.44.47 PM (1).jpeg",
+      "data/interim/drive-2026-10-26/C03_Lam_Jing_Hai/BCRS bottles/WhatsApp Image 2026-09-19 at 1.31.41 PM (3).jpeg",
+      "data/interim/drive-2026-10-26/C03_Lam_Jing_Hai/BCRS bottles/WhatsApp Image 2026-09-19 at 1.31.41 PM (4).jpeg"
+    ]
+  },
+  {
+    "barcode": "8888307000334",
+    "name": "Allswell Water Chestnut & Sugar Cane, Less Sugar",
+    "volume_ml": 1000,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C02_Ezra_Teo_Teck_Yong/Bottles/PXL_20260920_074742733.jpg",
+      "data/interim/drive-2026-10-26/C02_Ezra_Teo_Teck_Yong/Bottles/PXL_20260920_074833915.jpg"
+    ]
+  },
+  {
+    "barcode": "8888470000063",
+    "name": "Meiji Pasteurized Low Fat Milk",
+    "volume_ml": 830,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C05_Woo_Han_Cong_Justin/IMG_4538.JPG"
+    ]
+  },
+  {
+    "barcode": "8888470000186",
+    "name": "Meiji Pasteurized Fresh Milk (small bottle)",
+    "volume_ml": 350,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C01_Chia_Yixuan/20260920_185915.jpg",
+      "data/interim/drive-2026-10-26/C01_Chia_Yixuan/20260920_185946.jpg",
+      "data/interim/drive-2026-10-26/C01_Chia_Yixuan/C01-S01/C01-004/6158777936631239625.jpg"
+    ]
+  },
+  {
+    "barcode": "8888470000209",
+    "name": "Meiji high-protein milk drink (purple)",
+    "volume_ml": 350,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C01_Chia_Yixuan/20260920_190310.jpg",
+      "data/interim/drive-2026-10-26/C01_Chia_Yixuan/C01-S01/C01-002/6158777936631239609.jpg"
+    ]
+  },
+  {
+    "barcode": "8888470000230",
+    "name": "Meiji protein milk drink (green)",
+    "volume_ml": 350,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260926_172711.jpg"
+    ]
+  },
+  {
+    "barcode": "8888589361116",
+    "name": "Jia Jia Herbal Tea",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260926_171635.jpg"
+    ]
+  },
+  {
+    "barcode": "8888589425115",
+    "name": "Jia Jia Bandung",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260926_171719.jpg"
+    ]
+  },
+  {
+    "barcode": "8888919000050",
+    "name": "Grilled young coconut juice (can)",
+    "volume_ml": 500,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_5305.jpeg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_5306.jpeg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_5307.jpeg"
+    ]
+  },
+  {
+    "barcode": "8997009510406",
+    "name": "You C1000 Orange Water",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_060930088.jpg"
+    ]
+  },
+  {
+    "barcode": "8997009510413",
+    "name": "You C1000 Lemon Water",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260926_171903.jpg"
+    ]
+  },
+  {
+    "barcode": "8997035602014",
+    "name": "Pocari Sweat",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_4623.JPG",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_061436772.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_061447846.jpg"
+    ]
+  },
+  {
+    "barcode": "8997035602076",
+    "name": "Pocari Sweat, less sugar (light blue label)",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_061324060.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_061420438.jpg"
+    ]
+  },
+  {
+    "barcode": "9002490292102",
+    "name": "Red Bull Energy Drink",
+    "volume_ml": 250,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_055938801.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_055948211.jpg"
+    ]
+  },
+  {
+    "barcode": "9002490292126",
+    "name": "Red Bull (light blue variant, likely Sugarfree)",
+    "volume_ml": 250,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_060008809.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_060039874.jpg"
     ]
   },
   {
@@ -30,6 +820,371 @@
     "evidence_images": [
       "data/raw/C01/C01-S01/C01-007/6158777936631239641.jpg",
       "data/raw/C01/C01-S01/C01-007/6158777936631239643.jpg"
+    ]
+  },
+  {
+    "barcode": "9551022470285",
+    "name": "A&W Root Beer",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053616934.jpg"
+    ]
+  },
+  {
+    "barcode": "9551022470407",
+    "name": "Glaceau Restore Vitamin Bottle Water - Fruit Punch",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_4639.JPG",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_4641.JPG"
+    ]
+  },
+  {
+    "barcode": "9551022470421",
+    "name": "A & W Bottle Drink - Sarsaparilla Root Beer",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054234795.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054246253.jpg"
+    ]
+  },
+  {
+    "barcode": "9551022470612",
+    "name": "Coca-Cola Zero Sugar",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053438585.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053453664.jpg"
+    ]
+  },
+  {
+    "barcode": "9551022470650",
+    "name": "Coca-Cola Vanilla",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_5301.jpeg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_5302.jpeg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053342057.jpg"
+    ]
+  },
+  {
+    "barcode": "9551022470698",
+    "name": "Coca-Cola Classic",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054406002.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054417236.jpg"
+    ]
+  },
+  {
+    "barcode": "9551022470872",
+    "name": "Fanta Grape",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_055838992.jpg",
+      "data/interim/drive-2026-10-26/C05_Woo_Han_Cong_Justin/IMG_4532.JPG",
+      "data/interim/drive-2026-10-26/C05_Woo_Han_Cong_Justin/IMG_4533.JPG"
+    ]
+  },
+  {
+    "barcode": "9551022470896",
+    "name": "Fanta Orange",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_055742236.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_055751559.jpg",
+      "data/interim/drive-2026-10-26/C05_Woo_Han_Cong_Justin/IMG_4596.JPG",
+      "data/interim/drive-2026-10-26/C05_Woo_Han_Cong_Justin/IMG_4597.JPG"
+    ]
+  },
+  {
+    "barcode": "9551022470933",
+    "name": "Fanta Orange",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053939038.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053947060.jpg"
+    ]
+  },
+  {
+    "barcode": "9551022470957",
+    "name": "Fanta Strawberry",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053905774.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053914776.jpg"
+    ]
+  },
+  {
+    "barcode": "9551022471152",
+    "name": "Sprite",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053650399.jpg",
+      "data/interim/drive-2026-10-26/C05_Woo_Han_Cong_Justin/IMG_4591.JPG"
+    ]
+  },
+  {
+    "barcode": "9551022471176",
+    "name": "Sprite Zero Sugar",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_5299.jpeg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_5300.jpeg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053731554.jpg"
+    ]
+  },
+  {
+    "barcode": "9551022471190",
+    "name": "Ayataka Japanese Green Tea",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_5303.jpeg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_5304.jpeg"
+    ]
+  },
+  {
+    "barcode": "9551022471237",
+    "name": "Ayataka Japanese Green Tea",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C02_Ezra_Teo_Teck_Yong/Bottles/PXL_20260920_075252160.jpg",
+      "data/interim/drive-2026-10-26/C02_Ezra_Teo_Teck_Yong/Bottles/PXL_20260920_075321025.jpg"
+    ]
+  },
+  {
+    "barcode": "9551022471275",
+    "name": "Sprite",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054106089.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054112632.jpg"
+    ]
+  },
+  {
+    "barcode": "9551022471336",
+    "name": "Fuze Tea Lemon (can)",
+    "volume_ml": 300,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C02_Ezra_Teo_Teck_Yong/Cans/PXL_20260920_075759935.jpg",
+      "data/interim/drive-2026-10-26/C02_Ezra_Teo_Teck_Yong/Cans/PXL_20260920_075920680.jpg"
+    ]
+  },
+  {
+    "barcode": "9551022472821",
+    "name": "Dasani Drinking Water",
+    "volume_ml": 600,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_5308.jpeg",
+      "data/interim/drive-2026-10-26/C03_Lam_Jing_Hai/BCRS bottles/WhatsApp Image 2026-09-19 at 1.31.44 PM (2).jpeg",
+      "data/interim/drive-2026-10-26/C03_Lam_Jing_Hai/BCRS bottles/WhatsApp Image 2026-09-19 at 1.31.44 PM (4).jpeg"
+    ]
+  },
+  {
+    "barcode": "9556001329523",
+    "name": "Nestle Milo Chocolate Malt Bottle Drink - Protein",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C04_Lionel_Lim_Jin_Rong/Milo BARCODE.jpg"
+    ]
+  },
+  {
+    "barcode": "9556001329653",
+    "name": "Nestlé ready-to-drink coffee (purple can)",
+    "volume_ml": 240,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C04_Lionel_Lim_Jin_Rong/Nescafe BARCODE.jpg",
+      "data/interim/drive-2026-10-26/C04_Lionel_Lim_Jin_Rong/Nescafe BCRS MARK.jpg"
+    ]
+  },
+  {
+    "barcode": "9556001330796",
+    "name": "Nescafé coffee drink",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260926_171702.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_4630.JPG"
+    ]
+  },
+  {
+    "barcode": "9556001330994",
+    "name": "Milo Iced (bottle)",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C05_Woo_Han_Cong_Justin/IMG_4514.JPG"
+    ]
+  },
+  {
+    "barcode": "9556057506329",
+    "name": "Carlsberg (green can)",
+    "volume_ml": 490,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260926_172207.jpg"
+    ]
+  },
+  {
+    "barcode": "9556057506510",
+    "name": "Kronenbourg 1664 Blanc",
+    "volume_ml": 490,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260928_182012.jpg"
+    ]
+  },
+  {
+    "barcode": "9556057506862",
+    "name": "Carlsberg Can Beer - Green Label",
+    "volume_ml": 490,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/20260928_181635.jpg"
+    ]
+  },
+  {
+    "barcode": "9556404127825",
+    "name": "7Up (Etika)",
+    "volume_ml": 320,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054147938.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054204898.jpg"
+    ]
+  },
+  {
+    "barcode": "9556404127832",
+    "name": "7Up (Etika, bottle)",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054037157.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054046045.jpg"
+    ]
+  },
+  {
+    "barcode": "9556404127870",
+    "name": "Pepsi-Cola Less Sugar (Etika)",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_4612.JPG",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053525662.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053535697.jpg"
+    ]
+  },
+  {
+    "barcode": "9556404127887",
+    "name": "Pepsi-Cola Less Sugar (Etika)",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/IMG_5310.jpeg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054332110.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054348120.jpg"
+    ]
+  },
+  {
+    "barcode": "9556404128105",
+    "name": "7Up Less Sugar (Etika)",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053751446.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053801109.jpg"
+    ]
+  },
+  {
+    "barcode": "9556404128334",
+    "name": "Mountain Dew Less Sugar (Etika)",
+    "volume_ml": 1500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053818864.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_053832379.jpg"
+    ]
+  },
+  {
+    "barcode": "9556404128532",
+    "name": "Pepsi Zero Sugar (Etika)",
+    "volume_ml": 500,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054308679.jpg",
+      "data/interim/drive-2026-10-26/BCRS_Logo_Collation (Close-Up)/PXL_20260926_054316765.jpg",
+      "data/interim/drive-2026-10-26/C05_Woo_Han_Cong_Justin/IMG_4603.JPG"
+    ]
+  },
+  {
+    "barcode": "9556570105139",
+    "name": "100PLUS (F&N, silver can)",
+    "volume_ml": 325,
+    "container_class": "metal_can",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C01_Chia_Yixuan/20260920_185629.jpg",
+      "data/interim/drive-2026-10-26/C01_Chia_Yixuan/C01-S01/C01-005/6158777936631239631.jpg"
+    ]
+  },
+  {
+    "barcode": "9557041338889",
+    "name": "Hydrate Pure Drinking Water",
+    "volume_ml": 600,
+    "container_class": "plastic_bottle",
+    "verification": "photo_checked",
+    "evidence_images": [
+      "data/interim/drive-2026-10-26/C02_Ezra_Teo_Teck_Yong/Bottles/PXL_20260920_073404461.jpg"
     ]
   }
 ]
