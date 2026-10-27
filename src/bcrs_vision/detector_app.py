@@ -922,6 +922,8 @@ def make_handler(
         "/container-tracks.js": ("container-tracks.js", "text/javascript; charset=utf-8"),
                 "/inspection-report.js": ("inspection-report.js", "text/javascript; charset=utf-8"),
         "/live-boxes.js": ("live-boxes.js", "text/javascript; charset=utf-8"),
+        "/figtree.woff2": ("figtree.woff2", "font/woff2"),
+        "/theme.js": ("theme.js", "text/javascript; charset=utf-8"),
     }
 
     class Handler(BaseHTTPRequestHandler):

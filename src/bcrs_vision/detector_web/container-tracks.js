@@ -1,7 +1,7 @@
 "use strict";
 
 // All geometry is normalized to the source frame, never display pixels.
-const TRACK_COLOURS = ["#6ae4ff", "#c9f56b", "#ffad76", "#c4a1ff", "#ff82af", "#72e5bd", "#ffd976", "#92adff"];
+const TRACK_COLOURS = ["#12b5a5", "#7fb800", "#f08a24", "#9b6bf2", "#e8559a", "#3d8bf2", "#e5b700", "#2fae6a"];
 function trackIoU(a, b) {
   if (!a || !b) return 0;
   const overlap = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) *
@@ -152,11 +152,41 @@ function trackChecklist(t,now,{still=false,markAvailable=true,conditionAvailable
   const condition=t.condition && (still || now-t.conditionAt<3000) ? t.condition : null;
   const volume=read.product?.volume_ml;
   return [
-    {name:'Container',state:t.current?'pass':'waiting',detail:t.current ? `${type==='plastic_bottle'?'Bottle':type==='metal_can'?'Can':'Type uncertain'} · ${Math.round(t.score*100)}% detector score`:(still?'Not in this view · saved evidence':'Out of view · removing after 3 s')},
-    {name:'Barcode',state:read.code?'pass':t.codes.size || t.barcodeLocated?'working':'waiting',detail:read.conflict?'Conflicting reads for this item':read.code || (t.codes.size?'Decoded once · confirming':t.barcodeLocated?'Bars located · digits unread':'Searching original camera pixels')},
-    {name:'Volume',state:volume==null?'waiting':volume>=150&&volume<=3000?'pass':'fail',detail:volume==null?(read.code?'Product volume not in local catalogue':'Waiting for decoded barcode'):`${volume} ml · ${read.product.name}`},
-    {name:'BCRS mark',state:!markAvailable?'unavailable':t.mark&&t.mark.confidence>=.75?'pass':t.mark?'working':'waiting',detail:!markAvailable?'Mark model unavailable':t.mark?`${Math.round(t.mark.confidence*100)}% model score · seen on this item`:'Searching this container crop'},
-    {name:'Bottle shape',state:!conditionAvailable || !conditionEnabled?'unavailable':condition?.label==='intact'?'pass':condition?.label==='crushed'?'warn':condition?'working':'waiting',detail:!conditionEnabled?'Shape check paused':!conditionAvailable?'Shape model unavailable':condition?`${condition.label==='intact'?'Intact':condition.label==='crushed'?'Crushed / flattened':'Unclear'}${condition.confidence==null?'':` · ${Math.round(condition.confidence*100)}%`}`:type==='metal_can'?'Plastic bottles only · experimental':'Waiting for a fresh crop · experimental'}
+    {name:'Container',state:t.current?'pass':'waiting',
+      detail:t.current?`${type==='plastic_bottle'?'Plastic bottle':type==='metal_can'?'Metal can':'Container, type unclear'} in view`:(still?'Not in this photo':'Out of view, leaving soon'),
+      tech:`Detector score ${Math.round(t.score*100)}%`},
+    {name:'Barcode',state:read.code?'pass':t.codes.size || t.barcodeLocated?'working':'waiting',
+      detail:read.conflict?'Two different codes read. Hold it steady':read.code || (t.codes.size?'Read once, confirming':t.barcodeLocated?'Barcode found, reading the digits':'Looking for the barcode'),
+      tech:t.codes.size?`Barcode reads: ${[...t.codes].map(([code,n])=>`${code} ×${n}`).join(', ')}`:''},
+    {name:'Volume',state:volume==null?'waiting':volume>=150&&volume<=3000?'pass':'fail',
+      detail:volume==null?(read.code?'Not in the product list':'Needs the barcode first'):`${volume} ml, ${read.product.name}${volume>=150&&volume<=3000?'':' (outside 150 ml to 3 L)'}`,
+      tech:''},
+    {name:'BCRS mark',state:!markAvailable?'unavailable':t.mark&&t.mark.confidence>=.75?'pass':t.mark?'working':'waiting',
+      detail:!markAvailable?'Mark check is off':t.mark&&t.mark.confidence>=.75?'Mark seen on this item':t.mark?'Possible mark, checking':'Looking for the mark',
+      tech:t.mark?`Mark score ${Math.round(t.mark.confidence*100)}%`:''},
+    {name:'Bottle shape',state:!conditionAvailable || !conditionEnabled || (type==='metal_can' && !condition)?'unavailable':condition?.label==='intact'?'pass':condition?.label==='crushed'?'warn':condition?'working':'waiting',
+      detail:!conditionAvailable || !conditionEnabled?'Shape check is off':condition?(condition.label==='intact'?'Looks intact':condition.label==='crushed'?'Crushed or flattened. Check by hand':'Unclear'):type==='metal_can'?'Plastic bottles only':'Checking the shape',
+      tech:condition && condition.confidence!=null?`Shape score ${Math.round(condition.confidence*100)}% (experimental)`:''}
   ];
 }
-if (typeof module!=="undefined") module.exports={ContainerTracks,trackIoU,trackProduct,trackChecklist,regionCoverage,sameContainerBox};
+// Damage contract for the condition model: an observation may carry
+// `damage_percent` (0-100) or `damage` (a 0-1 fraction). Nothing else is
+// converted into a damage figure; the crushed probability is not damage.
+const DAMAGE_SOME = 15, DAMAGE_HEAVY = 40;
+function trackDamage(t) {
+  const c=t.condition;
+  if(!c) return null;
+  const raw=Number.isFinite(c.damage_percent)?c.damage_percent:Number.isFinite(c.damage)?c.damage*100:null;
+  if(raw==null) return null;
+  const percent=Math.round(Math.max(0,Math.min(100,raw)));
+  return {percent,level:percent>=DAMAGE_HEAVY?'heavy':percent>=DAMAGE_SOME?'some':'low'};
+}
+// One state per item: problem (any failed check or heavy damage), pass (every
+// available check passed), otherwise working or waiting.
+function itemState(checks,damage) {
+  const states=checks.map(check=>check.state).filter(state=>state!=='unavailable');
+  if(states.some(state=>state==='fail' || state==='warn') || damage?.level==='heavy') return 'problem';
+  if(states.every(state=>state==='pass')) return 'pass';
+  return states.includes('working')?'working':'waiting';
+}
+if (typeof module!=="undefined") module.exports={ContainerTracks,trackIoU,trackProduct,trackChecklist,trackDamage,itemState,regionCoverage,sameContainerBox};

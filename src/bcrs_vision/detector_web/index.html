@@ -1,37 +1,146 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BCRS Vision · Console</title><link rel="stylesheet" href="/detector.css"></head>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BCRS Vision · Scanner</title>
+<link rel="preload" href="/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/detector.css">
+<script src="/theme.js"></script>
+</head>
 <body>
-<header class="topbar"><a class="brand" href="/"><span class="brand-mark">⌗</span>BCRS <strong>VISION</strong></a><span class="system-state"><span id="ready-dot" class="dot"></span><span id="model-status">CONNECTING</span><span class="local-badge">LOCAL</span></span></header>
+<svg width="0" height="0" class="icon-sprite" aria-hidden="true">
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.3l1.4-2h5.6l1.4 2h1.3A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.5"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/></symbol>
+  <symbol id="i-aperture" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
+  <symbol id="i-clear" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4"/></symbol>
+  <symbol id="i-unplug" viewBox="0 0 24 24"><path d="M5 5l14 14M9 4v3M15 4v3M7 7h7.5M17 9.5V11a5 5 0 0 1-2 4M12 16v4M7 7v4a5 5 0 0 0 5 5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14"/></symbol>
+  <symbol id="i-bottle" viewBox="0 0 24 24"><path d="M10 3h4v3l1.6 2.2a3 3 0 0 1 .6 1.8V19a2 2 0 0 1-2 2H9.8a2 2 0 0 1-2-2v-9a3 3 0 0 1 .6-1.8L10 6z"/><path d="M8 13h8"/></symbol>
+  <symbol id="s-pass" viewBox="0 0 14 14"><path d="m3 7.3 2.6 2.6L11 4.4"/></symbol>
+  <symbol id="s-working" viewBox="0 0 14 14"><path d="M7 2.5A4.5 4.5 0 1 1 2.5 7"/></symbol>
+  <symbol id="s-warn" viewBox="0 0 14 14"><path d="M7 3.2v4.4M7 10.4h.01"/></symbol>
+  <symbol id="s-fail" viewBox="0 0 14 14"><path d="m4 4 6 6M10 4l-6 6"/></symbol>
+  <symbol id="s-unavailable" viewBox="0 0 14 14"><path d="M4 7h6"/></symbol>
+  <symbol id="s-waiting" viewBox="0 0 14 14"><circle cx="7" cy="7" r="4.2" stroke-dasharray="2 2.4"/></symbol>
+  <symbol id="i-stack" viewBox="0 0 24 24"><path d="M4 8.5 12 4.5l8 4-8 4z"/><path d="m4 12.5 8 4 8-4M4 16.5l8 4 8-4"/></symbol>
+  <symbol id="i-can" viewBox="0 0 24 24"><path d="M8 4.5h8l1 2v11l-1 2H8l-1-2v-11z"/><path d="M7 8h10M7 16h10"/></symbol>
+  <symbol id="i-rows" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 12 8"><path d="m1 1.5 5 5 5-5"/></symbol>
+</svg>
+
+<header class="topbar">
+  <a class="brand" href="/" aria-label="BCRS Vision home">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect class="bm-bottle" x="2" y="9" width="12" height="20" rx="4"/><rect class="bm-bottle" x="5" y="4" width="6" height="7" rx="2"/><rect class="bm-tile" x="16" y="13" width="14" height="16" rx="5"/><path class="bm-tick" d="m19.5 21 3 3 5-6"/></svg>
+    <span>BCRS Vision</span>
+  </a>
+  <div class="topbar-end">
+    <time id="clock" class="clock"><span id="clock-time" class="clock-time">--:--</span><span id="clock-date" class="clock-date"></span></time>
+    <button id="theme-toggle" class="theme-switch" type="button" role="switch" aria-checked="false" aria-label="Dark mode">
+      <span class="theme-knob"><svg class="moon-bottle" viewBox="0 0 24 24" aria-hidden="true"><path class="mb-bottle" d="M10 2.5h4v2.8l1.7 2.4c.4.5.6 1.1.6 1.8v10a2 2 0 0 1-2 2H9.7a2 2 0 0 1-2-2v-10c0-.7.2-1.3.6-1.8L10 5.3z"/><path class="mb-moon" d="M13.6 11.3a3.3 3.3 0 1 0 1.5 5.9 2.7 2.7 0 0 1-1.5-5.9z"/><path class="mb-star" d="M10.4 9.6v1.6M9.6 10.4h1.6"/></svg></span>
+    </button>
+  </div>
+</header>
+
 <main class="shell">
-  <section class="intro"><div><p class="eyebrow">CONTAINER ANALYSIS / LIVE</p><h1>One feed. Every container.</h1></div><p>Place bottles and cans in view. Each colour follows one item and its own scan evidence.</p></section>
-  <section class="controls" aria-label="Scanner controls">
-    <label class="camera-choice">Camera <select id="camera-select" aria-label="Camera source"><option value="">Automatic · prefer built-in</option></select></label>
-    <button id="camera-button" class="button primary" type="button">Connect camera <span>↗</span></button>
-    <button id="scan-button" class="button primary" type="button" hidden>Start live scan</button>
-    <button id="capture-button" class="button secondary" type="button" hidden>Capture detail still</button>
-    <label class="button quiet" for="file-input">Open image</label><input id="file-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
-    <button id="reset-button" class="button quiet" type="button">Clear tracks</button>
-    <button id="stop-camera-button" class="button quiet" type="button" hidden>Disconnect</button>
-    <button id="report-button" class="button quiet" type="button" disabled>Export scan ↓</button>
+  <section class="intro">
+    <h1>Spot problem containers before you queue.</h1>
+    <p>Hold your bottles and cans up to the camera. Each one gets its own colour and a check of its barcode, volume, BCRS mark and shape.</p>
   </section>
-  <section class="telemetry" aria-label="Scan telemetry"><div><span>IN VIEW</span><strong id="count">00</strong></div><div><span>TRACKED</span><strong id="tracked-count">00</strong></div><div><span>BOX UPDATES</span><strong id="update-rate">—</strong></div><div><span>SOURCE PIXELS</span><strong id="source-resolution">—</strong></div><div><span>DETAIL WORKER</span><strong id="detail-status">IDLE</strong></div></section>
+
+  <section class="controls" aria-label="Scanner controls">
+    <button id="camera-button" class="button primary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg>Connect camera</button>
+    <button id="scan-button" class="button primary" type="button" hidden>Start live scan</button>
+    <button id="capture-button" class="button secondary" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-aperture"/></svg>Capture a still</button>
+    <label class="button secondary" for="file-input"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>Open photos</label><input id="file-input" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+    <label class="camera-choice"><span>Camera</span><span class="select-wrap"><select id="camera-select" aria-label="Camera source"><option value="">Automatic · prefer built-in</option></select><svg class="select-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></span></label>
+    <span class="controls-end">
+      <button id="reset-button" class="button quiet" type="button"><svg class="icon" aria-hidden="true"><use href="#i-clear"/></svg>Clear items</button>
+      <button id="stop-camera-button" class="button quiet" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-unplug"/></svg>Disconnect</button>
+      <button id="report-button" class="button quiet" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Export scan</button>
+    </span>
+  </section>
+
   <section class="workspace">
     <div class="visual-panel">
-      <div class="panel-head"><div><p class="eyebrow">OPTICAL FEED</p><h2 id="image-title">Awaiting source</h2></div><span id="timing" class="timing">—</span></div>
+      <div class="panel-head">
+        <h2 id="image-title">No camera yet</h2>
+        <span class="live-state"><i id="live-dot" class="dot"></i><span id="live-status-text">Not scanning</span></span>
+      </div>
       <div class="viewport">
         <div id="camera-panel" hidden><div id="camera-frame" class="camera-frame"><video id="camera" autoplay playsinline muted></video><div id="live-overlay" class="overlay"></div></div></div>
-        <div id="image-stage" class="image-stage"><div class="empty-feed"><span class="reticle">＋</span><strong>Camera offline</strong><small>Connect a camera or open an image to begin.</small></div></div>
+        <div id="image-stage" class="image-stage"><div class="empty-feed"><svg class="empty-icon" aria-hidden="true"><use href="#i-camera"/></svg><strong>Camera is off</strong><small>Connect a camera or open a photo to begin.</small></div></div>
       </div>
-      <div class="feed-footer"><span><i id="live-dot" class="dot"></i><span id="live-status-text">STANDBY</span></span><span>COLOUR = ITEM · DASHED = UNREAD BARS</span></div>
-      <p id="camera-source-note" class="camera-source-note">Camera not connected</p>
-      <p id="message" class="message" role="status">One or many containers. No mode switching.</p>
-      <p class="detail-note">Small print is inspected in original camera pixels, one container at a time. Keep labels facing the camera and leave space between items.</p>
+      <p id="message" class="message" role="status">One container or a whole table of them. No mode to switch.</p>
     </div>
-    <aside class="results-panel"><div class="panel-head"><div><p class="eyebrow">OBJECT REGISTER</p><h2>Tracked items <span id="register-count">0</span></h2></div><span class="ttl-badge">3 s exit</span></div><div id="track-list" class="track-list"><div class="empty-register"><span>01 —</span><strong>No containers tracked</strong><p>Each detected item gets a colour and an independent checklist here.</p></div></div></aside>
+
+    <aside class="results-panel" aria-labelledby="register-title">
+      <div class="panel-head">
+        <h2 id="register-title">Your items</h2>
+        <button id="compact-toggle" class="chip-toggle" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-rows"/></svg>Compact</button>
+      </div>
+      <div class="register-tabs" role="tablist" aria-label="Item lists">
+        <button id="tab-live" class="register-tab" type="button" role="tab" aria-selected="true" aria-controls="live-panel">In view <span id="register-count" class="count-pill">0</span></button>
+        <button id="tab-batch" class="register-tab" type="button" role="tab" aria-selected="false" aria-controls="batch-panel" tabindex="-1">Batch <span id="batch-count" class="count-pill">0</span></button>
+      </div>
+      <section class="summary" aria-label="Summary of these items">
+        <div class="summary-bar" aria-hidden="true"><span id="bar-pass" class="bar-pass"></span><span id="bar-checking" class="bar-checking"></span><span id="bar-problem" class="bar-problem"></span></div>
+        <div class="summary-filters" role="group" aria-label="Show items">
+          <button id="filter-all" class="filter-chip" type="button" aria-pressed="true">All <b id="sum-all">0</b></button>
+          <button id="filter-problem" class="filter-chip" data-group="problem" type="button" aria-pressed="false">Needs a look <b id="sum-problem">0</b></button>
+          <button id="filter-pass" class="filter-chip" data-group="pass" type="button" aria-pressed="false">Look fine <b id="sum-pass">0</b></button>
+          <button id="filter-checking" class="filter-chip" data-group="checking" type="button" aria-pressed="false">Checking <b id="sum-checking">0</b></button>
+        </div>
+        <p id="sum-damage" class="summary-damage" hidden></p>
+      </section>
+      <p id="filter-empty" class="filter-empty" hidden>No items match this filter.</p>
+      <div id="live-panel" role="tabpanel" aria-labelledby="tab-live">
+        <p class="register-note">Items leave this list 3 seconds after they go out of view.</p>
+        <div id="track-list" class="track-list" data-filter="all"><div class="empty-register"><svg class="empty-icon" aria-hidden="true"><use href="#i-bottle"/></svg><strong>No containers yet</strong><p>Hold bottles or cans up with their labels facing the camera.</p></div></div>
+        <button id="add-batch-button" class="button secondary add-batch" type="button" disabled>Add items to batch</button>
+      </div>
+      <div id="batch-panel" role="tabpanel" aria-labelledby="tab-batch" hidden>
+        <div class="batch-toolbar">
+          <p class="register-note">Photos and stills are saved here automatically. Live items are saved when you add them.</p>
+          <span class="batch-actions">
+            <button id="export-batch-button" class="button secondary small-button" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Export batch</button>
+            <button id="clear-batch-button" class="button quiet small-button" type="button" disabled>Clear batch</button>
+          </span>
+        </div>
+        <div id="batch-list" class="batch-list" data-filter="all"></div>
+      </div>
+      <p class="register-caution">Camera observations, not an official BCRS decision.</p>
+    </aside>
+    <div class="feed-extra">
+        <ul class="feed-notes">
+          <li>Each colour is one item. A dashed outline means bars were found but the digits aren't read yet.</li>
+          <li>Keep labels facing the camera and leave a little space between items. Small print is read from full-resolution crops.</li>
+        </ul>
+        <details class="scan-details">
+          <summary>Scan details <span id="timing" class="timing">—</span></summary>
+          <dl class="telemetry" aria-label="Scan telemetry">
+            <div><dt>In view</dt><dd id="count">0</dd></div>
+            <div><dt>Tracked</dt><dd id="tracked-count">0</dd></div>
+            <div><dt>Box updates</dt><dd id="update-rate">—</dd></div>
+            <div><dt>Camera resolution</dt><dd id="source-resolution">—</dd></div>
+            <div><dt>Close-up reader</dt><dd id="detail-status">Idle</dd></div>
+          </dl>
+          <p id="camera-source-note" class="camera-source-note">Camera not connected</p>
+        </details>
+    </div>
   </section>
-  <section id="condition-controls" class="condition-controls" hidden><label><input id="condition-test" type="checkbox" checked> Experimental bottle shape</label><small>Public-data classifier · intact / crushed · cuts and hidden contents are not assessed</small><label class="button quiet small-button" for="condition-photo">Test a cropped bottle photo</label><input id="condition-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden></section>
-  <footer class="caution">CAMERA OBSERVATIONS <span>/</span> Volume uses the local product catalogue. Emptiness and RVM acceptance remain unverified.</footer>
+
+  <section id="condition-controls" class="condition-controls" hidden>
+    <label class="toggle"><input id="condition-test" type="checkbox" checked> Check bottle shape <span class="tag">Experimental</span></label>
+    <small>Tells intact from crushed plastic bottles. It can't see cuts or what's inside.</small>
+    <label class="button quiet small-button" for="condition-photo">Test a cropped bottle photo</label><input id="condition-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+  </section>
+
+  <footer class="caution">
+    <p>These are camera observations, not an official BCRS decision. Volume comes from the local product catalogue. Whether a container is empty, and whether the machine accepts it, can't be checked here.</p>
+  </footer>
 </main>
 <script src="/container-tracks.js"></script><script src="/detector.js" defer></script>
-</body></html>
+</body>
+</html>
