@@ -28,6 +28,8 @@ data/processed/
 data/external/
 data/annotations/
 data/splits/
+data/check/
+data/webcam-train/
 data/demo-checkin-*/
 
 # Training artefacts and model files

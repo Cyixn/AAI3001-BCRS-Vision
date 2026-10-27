@@ -6,6 +6,7 @@ let liveScanning = false, stillView = false, liveSession = 0, liveTimer = null;
 let detectorPending = false, detailRequest = null, sourceBusy = false;
 let markAvailable = false, conditionAvailable = false, modelName = 'unknown';
 let updateTimes = [], latestFrame = null, conditionOnly = null;
+let closeupAvailable = false, closeupPending = false, closeupState = {history: []};
 let sourceKind='none', liveSourceKey='', searchView=0, searchViews=48, liveTurn=0, cameraConnecting=false, activeCameraLabel='Camera';
 const cards = new Map();
 // The batch keeps finished item results across photos, stills and live adds.
@@ -102,7 +103,7 @@ function queueDetail(session) {
   if(candidates.length) launchDetail(candidates[0],$('camera'),session);
 }
 function pauseLive() {
-  liveScanning=false; liveSession++; clearTimeout(liveTimer); liveTimer=null;
+  liveScanning=false; liveSession++; clearTimeout(liveTimer); liveTimer=null; resetCloseup();
   $('scan-button').textContent='Resume live scan'; $('live-dot').classList.remove('active');
   $('live-status-text').textContent=cameraStream?'Paused':'Not scanning';
 }
@@ -134,7 +135,7 @@ async function detectLive(session) {
     updateTimes.push(now()); updateTimes=updateTimes.filter(time=>now()-time<2000);
     $('update-rate').textContent=updateTimes.length>1 ? `${((updateTimes.length-1)*1000/(updateTimes.at(-1)-updateTimes[0])).toFixed(1)} Hz`:'—';
     $('timing').textContent=`${Math.round(result.inference_ms)} ms/frame`;
-    render(); queueDetail(session);
+    render(); queueDetail(session); queueCloseup(blob, session);
   } catch(error) {if(session===liveSession) say(error.message);}
   finally {detectorPending=false; if(liveScanning && session===liveSession) liveTimer=setTimeout(()=>detectLive(session),0);}
 }
@@ -213,9 +214,31 @@ function disconnectCamera() {
   // Freeze the last observations for review; fresh camera connections start new tracks.
   stillView=true; render();
 }
+// Close-up type: one request per analysed live frame at most, never two in flight.
+function queueCloseup(blob, session) {
+  if (!closeupAvailable || closeupPending) return;
+  closeupPending = true;
+  requestImage('/api/closeup-type', blob).then(result => {
+    if (session !== liveSession) return;
+    closeupState = rollingCloseupType(closeupState.history, {probabilities: result.probabilities, at: now()}, now());
+    showCloseup();
+  }).catch(() => {}).finally(() => { closeupPending = false; });
+}
+// Re-run the window without a new sample so a stalled detector cannot leave an old type on screen.
+function showCloseup() {
+  const box = $('closeup-type');
+  if (!box || !closeupState.history.length) return;
+  closeupState = closeupReadout(closeupState.history, now());
+  box.hidden = !closeupState.history.length;
+  box.textContent = closeupState.label
+    ? `Close-up: ${typeTitle(closeupState.label)} ${Math.round(closeupState.confidence * 100)}%`
+    : 'Close-up: Container';
+}
+setInterval(showCloseup, 250);
+function resetCloseup() { closeupState = {history: []}; const box = $('closeup-type'); if (box) box.hidden = true; }
 function clearTracks() {
   for(const t of tracks.items.values())releaseThumb(t.thumbnail);
-  tracks.clear(); cards.clear(); conditionOnly=null; latestFrame=null;
+  tracks.clear(); cards.clear(); conditionOnly=null; latestFrame=null; resetCloseup();
   $('track-list').replaceChildren(); $('live-overlay').replaceChildren();
   document.getElementById('still-overlay')?.replaceChildren(); render();
   say('Tracks cleared. New items get new IDs.');
@@ -538,7 +561,7 @@ function tickClock() {
 }
 tickClock();setInterval(tickClock,1000);
 fetch('/api/health').then(response=>response.json()).then(health=>{
-  modelName=health.model;markAvailable=Boolean(health.experimental_mark_available);conditionAvailable=Boolean(health.experimental_condition_available);
+  modelName=health.model;markAvailable=Boolean(health.experimental_mark_available);conditionAvailable=Boolean(health.experimental_condition_available);closeupAvailable=Boolean(health.experimental_closeup_available);
   if(health.status!=='ready')say('The detection model is offline. Restart the scanner to load it.');
   $('condition-controls').hidden=!conditionAvailable;render();
 }).catch(()=>{say('The local analysis server is unavailable.');});
