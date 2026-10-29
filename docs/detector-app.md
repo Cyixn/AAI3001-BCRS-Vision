@@ -75,6 +75,28 @@ trusted plastic-bottle class. It does not assess cans, holes or hidden liquid.
 
 ## Processing and evidence isolation
 
+### Scan guidance
+
+Guidance also appears directly below the camera/photo, with the item's matching
+ID and colour. Only actionable hints appear there when available, and unchanged
+messages do not repeatedly update the live region. Per-item card hints remain
+available in the register.
+
+Each in-view card shows one corrective hint, in priority order: keep a clipped
+container fully in view, move a very small container closer, steady/refocus a
+blurred crop, turn an unread barcode toward the camera, or show an unresolved
+Deposit Mark. Small means a native source box below 48 pixels on its short side
+or 96 on its long side; this is a conservative capture hint, not a distance estimate.
+Blur uses the existing Laplacian-variance threshold of 20, measured on the native
+item crop in the barcode request. No extra requests or model passes are added.
+
+Live detail hints require two completed inspections and 800 ms of persistence;
+stills use one inspection and show feedback immediately. Queued/failed requests
+do not count as unsuccessful reads. Detail hints expire after 2.5 seconds or a
+substantial box change, and resolved/absent hints clear immediately. Guidance
+does not modify evidence or verdicts. Overlap and glare diagnosis remain outside
+this first version; empty scenes receive general placement guidance.
+
 The camera requests up to 3840×2160, 16:9, 30 fps; these are preferences,
 not permission to stretch or rotate the actual pixels. The browser/hardware
 may supply different dimensions, which are displayed. Explicit device selection

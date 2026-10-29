@@ -275,8 +275,9 @@ function createCard(t) {
   });
   const foot=element('div','track-foot'), tech=element('details','track-tech'), techBody=element('p');
   tech.append(element('summary','','Technical details'),techBody);
-  card.append(head,verdict,damage,list,foot,tech); $('track-list').append(card);
-  return {card,verdict,thumb,title,summary,rows,foot,techBody,damage,damageValue,damageNote,damageBar,damageFill};
+  const guidance=element('p','track-guidance'); guidance.setAttribute('role','status'); guidance.hidden=true;
+  card.append(head,verdict,damage,list,guidance,foot,tech); $('track-list').append(card);
+  return {card,verdict,thumb,title,summary,rows,foot,guidance,techBody,damage,damageValue,damageNote,damageBar,damageFill};
 }
 function updateCard(t,time) {
   let c=cards.get(t.id); if(!c){c=createCard(t);cards.set(t.id,c);}
@@ -309,6 +310,10 @@ function updateCard(t,time) {
   c.damageBar.setAttribute('aria-valuetext',damage?`${damage.percent}%, ${c.damageNote.textContent}`:c.damageNote.textContent);
   c.foot.textContent=t.detailError?'Couldn’t read this item up close. It will try again.':!t.current?`Out of view, leaving in ${Math.max(0,(tracks.absenceMs-time+t.lastSeen)/1000).toFixed(1)} s`:
     t.cropPixels?(read.product?'Checked up close and found in the product list':'Checked up close'):'Waiting for a close-up look';
+  const source=stillView?sourceImage:$('camera');
+  const guidance=trackGuidance(t,time,{still:stillView,frameSize:source?sourceSize(source):[0,0],markAvailable});
+  c.guidance.hidden=!guidance;
+  if(guidance){c.guidance.dataset.code=guidance.code;if(c.guidance.textContent!==guidance.message)c.guidance.textContent=guidance.message;}
   c.techBody.textContent=[...checks.map(check=>check.tech).filter(Boolean),
     t.cropPixels?`Close-up crop ${t.cropPixels.join(' × ')} px`:'',t.detailError?`Error: ${t.detailError}`:''].filter(Boolean).join('\n') || 'No readings yet';
 }
@@ -326,6 +331,21 @@ function outline(overlay,box,colour,kind='container',polygon=null) {
   }
   overlay.append(node);
 }
+function renderCameraGuidance(items) {
+  const panel=$('camera-guidance');
+  panel.hidden=Boolean(conditionOnly) || !(cameraStream || sourceImage);
+  const hints=items.map(t=>({item:t,hint:cards.get(t.id)?.guidance}))
+    .filter(({hint})=>hint && !hint.hidden && hint.dataset.code!=='checking');
+  const rows=hints.map(({item,hint})=>({text:`#${String(item.id).padStart(2,'0')} · ${hint.textContent}`,colour:item.colour}));
+  if(!rows.length)rows.push({text:!items.length?'Place containers fully in view with space between them':
+    items.some(t=>cards.get(t.id)?.guidance.dataset.code==='checking' && !cards.get(t.id).guidance.hidden)?'Checking containers…':'No capture adjustments needed'});
+  const signature=JSON.stringify(rows);
+  if(panel.dataset.signature===signature)return;
+  panel.dataset.signature=signature;
+  panel.replaceChildren(...rows.map(({text,colour})=>{
+    const row=element('p','',text);if(colour)row.style.setProperty('--track-colour',colour);return row;
+  }));
+}
 function render() {
   const time=now(); if(liveScanning) tracks.expire(time);
   const items=tracks.visible(time,stillView || !liveScanning);
@@ -340,10 +360,11 @@ function render() {
   for(const [id,c] of cards) if(!ids.has(id)){releaseThumb(c.thumb.src);c.card.remove();cards.delete(id);}
   $('track-list').querySelector('.empty-register')?.remove();
   for(const t of items) updateCard(t,time);
+  renderCameraGuidance(inView);
   lastItems=items; renderSummary();
   if(!items.length && !conditionOnly) {
     const empty=element('div','empty-register');empty.innerHTML='<svg class="empty-icon" aria-hidden="true"><use href="#i-bottle"/></svg>';
-    empty.append(element('strong','','No containers yet'),element('p','','Hold bottles or cans up with their labels facing the camera.'));$('track-list').append(empty);
+    empty.append(element('strong','','No containers yet'),element('p','','Place containers fully in view with space between them and labels facing the camera.'));$('track-list').append(empty);
   }
   for(const overlay of [$('live-overlay'),$('still-overlay')].filter(Boolean)) {
     overlay.replaceChildren();

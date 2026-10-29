@@ -138,6 +138,11 @@ class ContainerTracks {
       ...fresh.map(r=>({...r,at:now,containerBox:[...snapshot.box]}))];
     t.overlayBox=[...snapshot.box]; t.overlayAt=now; t.detailAt=now;
     t.cropPixels=detail.cropPixels; t.detailError=detail.error || null;
+    // Count completed requests only, and discard hints from an older view.
+    const previous=t.guidanceDetail, sameView=previous && trackIoU(previous.box,snapshot.box)>.65;
+    t.guidanceDetail={box:[...snapshot.box],at:now,quality:detail.barcode?.frame_quality,
+      barcodeAttempts:(sameView?previous.barcodeAttempts:0)+(detail.barcode?1:0),
+      markAttempts:(sameView?previous.markAttempts:0)+(detail.mark?1:0)};
     return true;
   }
 }
@@ -147,6 +152,32 @@ function trackProduct(t,still=false) {
   const accepted=reads.filter(([,n])=>n>=Math.ceil(reads[0][1]*.6));
   return accepted.length===1 ? {code:accepted[0][0],product:t.products.get(accepted[0][0])||null,conflict:false}
     : {code:null,product:null,conflict:true};
+}
+// Guidance never changes evidence or eligibility. Live hints must persist for
+// 800 ms; resolved hints clear immediately rather than requesting a stale action.
+function trackGuidance(t,now,{still=false,frameSize=[0,0],markAvailable=true}={}) {
+  let code=null, message='Checking…';
+  const hint=(key,text)=>{code=key;message=text;};
+  const detail=t.guidanceDetail, read=trackProduct(t,still);
+  const fresh=detail && (still || now-detail.at<2500) && trackIoU(detail.box,t.box)>.65;
+  if(!t.current) { t.guidanceCandidate=null; return null; }
+  const [x1,y1,x2,y2]=t.box, width=(x2-x1)*frameSize[0], height=(y2-y1)*frameSize[1];
+  if(x1<=.005 || y1<=.005 || x2>=.995 || y2>=.995)
+    hint('clipped','Keep the whole container in view');
+  else if(width>0 && height>0 && (Math.min(width,height)<48 || Math.max(width,height)<96))
+    hint('too_small','Move this container closer');
+  else if(fresh && !read.code && detail.barcodeAttempts>=(still?1:2) && detail.quality?.reasons?.includes('blurred'))
+    hint('blurred','Hold the camera and container steady; check focus');
+  else if(fresh && !read.code && detail.barcodeAttempts>=(still?1:2) && !t.detailError) {
+    if(read.conflict) hint('conflicting_codes','Keep only this container’s barcode in its box');
+    else if(!t.codes.size) hint('barcode_unreadable','Turn the barcode toward the camera');
+  } else if(fresh && read.code && markAvailable && detail.markAttempts>=(still?1:2) &&
+      (!t.mark || t.mark.confidence<.75) && !t.detailError)
+    hint('mark_unresolved','Show the Deposit Mark beside the barcode');
+  else if(read.code && (!markAvailable || t.mark?.confidence>=.75)) message='';
+  if(!code) { t.guidanceCandidate=null; return message?{code:'checking',message}:null; }
+  if(t.guidanceCandidate?.code!==code)t.guidanceCandidate={code,since:now};
+  return still || now-t.guidanceCandidate.since>=800 ? {code,message} : {code:'checking',message:'Checking…'};
 }
 function trackChecklist(t,now,{still=false,markAvailable=true,conditionAvailable=true,conditionEnabled=true}={}) {
   const read=trackProduct(t,still), type=read.product?.container_class || t.type;
@@ -190,4 +221,4 @@ function itemState(checks,damage) {
   if(states.every(state=>state==='pass')) return 'pass';
   return states.includes('working')?'working':'waiting';
 }
-if (typeof module!=="undefined") module.exports={ContainerTracks,trackIoU,trackProduct,trackChecklist,trackDamage,itemState,regionCoverage,sameContainerBox};
+if (typeof module!=="undefined") module.exports={ContainerTracks,trackIoU,trackProduct,trackChecklist,trackDamage,itemState,regionCoverage,sameContainerBox,trackGuidance};

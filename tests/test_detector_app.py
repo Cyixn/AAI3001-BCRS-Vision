@@ -607,6 +607,8 @@ class DetectorAppTests(unittest.TestCase):
                 result = json.load(response)
         self.assertEqual((result["width"], result["height"]), (80, 40))
         self.assertEqual(result["barcodes"], [barcode])
+        self.assertIn("blurred", result["frame_quality"]["reasons"])
+        self.assertEqual(result["frame_quality"]["brightness"], 255)
         self.assertEqual(result["product_matches"][0]["volume_ml"], 320)
         self.assertFalse(hasattr(self.detector, "last_image"))
 

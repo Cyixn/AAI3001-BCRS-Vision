@@ -821,8 +821,27 @@ def _barcode_detail(image: Any, region: list[float] | None = None) -> dict[str, 
             break
     for item in barcodes:
         item["bbox_xyxy"] = _expand_scan_strip(item["bbox_xyxy"], image.width, image.height)
-    return {"barcodes": barcodes,
+    return {"frame_quality": _frame_quality(image), "barcodes": barcodes,
             "barcode_regions": [{"bbox_xyxy": _region_box(p)} for p in polygons] if not barcodes else []}
+
+
+def _frame_quality(image: Any) -> dict[str, Any]:
+    """Cheap capture hints, not a diagnosis of motion or glare."""
+    import cv2
+    import numpy as np
+
+    gray = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2GRAY)
+    blur_score = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    brightness = float(gray.mean())
+    reasons = []
+    if blur_score < 20:
+        reasons.append("blurred")
+    if brightness < 25:
+        reasons.append("too_dark")
+    elif brightness > 235:
+        reasons.append("too_bright")
+    return {"usable": not reasons, "blur_score": round(blur_score, 1),
+            "brightness": round(brightness, 1), "reasons": reasons}
 
 
 def _analyse_frame(image: Any, *, fast: bool = False, boxes_only: bool = False) -> dict[str, Any]:

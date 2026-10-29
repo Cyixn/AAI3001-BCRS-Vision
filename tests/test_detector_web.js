@@ -37,6 +37,29 @@ test('item cards have separate five-check lists and video outlines contain no te
  assert.equal(s.element('live-overlay').children.length,2);
  for(const box of s.element('live-overlay').children)assert.equal(box.textContent,'');
 });
+test('guidance stays on its item card and clears after the scan recovers',async()=>{
+ const s=scanner();await Promise.resolve();
+ s.run(`stillView=true;sourceImage={width:1000,height:1000};tracks.update(${JSON.stringify(frame)},0,true);
+ tracks.applyDetail(tracks.snapshot(tracks.items.get(1)),{barcode:{barcodes:[],frame_quality:{reasons:[]}}},0,true);render();`);
+ assert.equal(s.run('cards.get(1).guidance.dataset.code'),'barcode_unreadable');
+ assert.equal(s.run('cards.get(2).guidance.textContent'),'Checking…');
+ s.run(`const t=tracks.items.get(1);t.codes.set('EAN_13: 123',1);t.mark={confidence:.9};render();`);
+ assert.equal(s.run('cards.get(1).guidance.hidden'),true);
+ assert.equal(s.run('cards.get(2).guidance.hidden'),false);
+});
+test('camera guidance identifies actionable items and clears when they leave view',async()=>{
+ const s=scanner();await Promise.resolve();
+ s.run(`stillView=true;sourceImage={width:1000,height:1000};tracks.update(${JSON.stringify(frame)},0,true);
+ tracks.applyDetail(tracks.snapshot(tracks.items.get(1)),{barcode:{barcodes:[]}},0,true);render();`);
+ const panel=s.element('camera-guidance');
+ assert.equal(panel.hidden,false);
+ assert.equal(panel.children.length,1);
+ assert.equal(panel.children[0].textContent,'#01 · Turn the barcode toward the camera');
+ const row=panel.children[0];s.run('render()');assert.equal(panel.children[0],row);
+ s.run('tracks.update({width:1000,height:1000,detections:[]},0,true);render();');
+ assert.equal(panel.children[0].textContent,'Place containers fully in view with space between them');
+ s.run('sourceImage=null;render();');assert.equal(panel.hidden,true);
+});
 test('shape result applies to one crop and catalogue reads do not leak to another item',async()=>{
  const s=scanner();await Promise.resolve();s.run(`tracks.update(${JSON.stringify(frame)},0,true);stillView=true;liveSession=4;markAvailable=true;conditionAvailable=true;
  fetch=async url=>({ok:true,json:async()=>url.startsWith('/api/condition')?{model:'public',observations:[{label:'intact',confidence:.92}]}:
