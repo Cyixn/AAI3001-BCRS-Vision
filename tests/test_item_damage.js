@@ -22,13 +22,13 @@ test('item state: failed checks or heavy damage need a look; unavailable checks 
   assert.equal(itemState(checks(['pass','waiting']),null),'waiting');
 });
 
-test('a can has no bottle-shape check, so it never counts as pending',()=>{
+test('a can with no loaded can model is unavailable rather than pending',()=>{
   const {ContainerTracks,trackChecklist}=require('../src/bcrs_vision/detector_web/container-tracks.js');
   const tracks=new ContainerTracks();
   const frame={width:1000,height:1000,detections:[{bbox_xyxy:[100,100,300,900],class_name:'metal_can',confidence:.9}]};
   tracks.update(frame,0,true);
   const can=[...tracks.items.values()][0];
-  const shape=trackChecklist(can,0,{still:true}).find(check=>check.name==='Bottle shape');
+  const shape=trackChecklist(can,0,{still:true}).find(check=>check.name==='Can shape');
   assert.equal(shape.state,'unavailable');
-  assert.equal(shape.detail,'Plastic bottles only');
+  assert.equal(shape.detail,'Shape model not loaded for this type');
 });

@@ -5,6 +5,7 @@ let cameraStream = null, sourceImage = null, sourceUrl = null;
 let liveScanning = false, stillView = false, liveSession = 0, liveTimer = null;
 let detectorPending = false, detailRequest = null, sourceBusy = false;
 let markAvailable = false, conditionAvailable = false, modelName = 'unknown';
+let conditionClasses = ['plastic_bottle'];
 let updateTimes = [], latestFrame = null, conditionOnly = null;
 let closeupAvailable = false, closeupPending = false, closeupState = {history: []};
 let sourceKind='none', liveSourceKey='', searchView=0, searchViews=48, liveTurn=0, cameraConnecting=false, activeCameraLabel='Camera';
@@ -68,7 +69,7 @@ async function inspectItem(t, source, session, still=false) {
   const blob=await canvasBlob(crop.canvas,.98);
   const calls=[['barcode','/api/barcode']];
   if (markAvailable && (still || !t.mark || now()-t.mark.seenAt>(t.mark.confidence<.75?600:1200))) calls.push(['mark','/api/mark-preview']);
-  if (conditionAvailable && $('condition-test').checked && type==='plastic_bottle' && (still || !t.condition || now()-t.conditionAt>2000)) calls.push(['condition',
+  if (conditionAvailable && $('condition-test').checked && conditionClasses.includes(type) && (still || !t.condition || t.condition.container_class && t.condition.container_class!==type || now()-t.conditionAt>2000)) calls.push(['condition',
     `/api/condition?regions=${encodeURIComponent('[[0,0,1,1]]')}&classes=${encodeURIComponent(JSON.stringify([type]))}`]);
   const results=await Promise.allSettled(calls.map(([,url])=>requestImage(url,blob)));
   if (session!==liveSession) return;
@@ -292,7 +293,7 @@ function updateCard(t,time) {
   c.card.classList.toggle('absent',!t.current);
   c.title.textContent=` ${typeTitle(type)}`;
   if(t.thumbnail){c.thumb.hidden=false;if(c.thumb.getAttribute('src')!==t.thumbnail)c.thumb.src=t.thumbnail;}
-  const checks=trackChecklist(t,time,{still:stillView,markAvailable,conditionAvailable,conditionEnabled:$('condition-test').checked});
+  const checks=trackChecklist(t,time,{still:stillView,markAvailable,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked});
   checks.forEach((check,i)=>{const row=c.rows[i];row.row.className=`item-check ${check.state}`;
     if(row.icon.dataset.state!==check.state){row.icon.dataset.state=check.state;row.icon.innerHTML=`<svg aria-hidden="true"><use href="#s-${check.state}"/></svg>`;}
     const stateWord={pass:'passed',fail:'failed',warn:'needs a look',working:'checking',unavailable:'not available'}[check.state] || 'waiting';
@@ -305,14 +306,14 @@ function updateCard(t,time) {
   c.verdict.dataset.verdict=v.verdict; c.verdict.textContent=`${VERDICT_COPY[v.verdict]}: ${v.reason}`;
   c.title.textContent=` ${verdictTitle(v,type)}`;
   c.summary.dataset.state=state; c.card.dataset.state=state; c.card.dataset.group=groupOf(state);
-  // The condition model only looks at plastic bottles, so a can without a reading is "not checked", not "not yet".
+  // Can shape scores do not supply a physical damage percentage.
   const notForCans=!damage && type==='metal_can';
   c.damage.dataset.level=damage?.level || (notForCans?'na':'none');
   c.damageBar.hidden=notForCans;
   c.damageValue.textContent=damage?`${damage.percent}%`:'—';
   c.damageFill.style.setProperty('--damage',`${damage?damage.percent:0}%`);
   c.damageNote.textContent=damage?{low:'Light wear',some:'Some damage',heavy:'Heavy damage. Check by hand'}[damage.level]
-    :notForCans?'Not checked on cans':!conditionAvailable?'Damage model not loaded':'Not measured yet';
+    :notForCans?'Damage percentage not measured':!conditionAvailable?'Damage model not loaded':'Not measured yet';
   c.damageBar.setAttribute('aria-valuenow',String(damage?damage.percent:0));
   c.damageBar.setAttribute('aria-valuetext',damage?`${damage.percent}%, ${c.damageNote.textContent}`:c.damageNote.textContent);
   c.foot.textContent=t.detailError?'Couldn’t read this item up close. It will try again.':!t.current?`Out of view, leaving in ${Math.max(0,(tracks.absenceMs-time+t.lastSeen)/1000).toFixed(1)} s`:
@@ -458,7 +459,7 @@ function addToBatch(source) {
   for(const t of tracks.visible(time,true)) {
     if(!(t.current || t.seenInLatest))continue;
     const read=trackProduct(t,stillView), type=read.product?.container_class || t.type;
-    const checks=trackChecklist(t,time,{still:stillView,markAvailable,conditionAvailable,conditionEnabled:$('condition-test').checked});
+    const checks=trackChecklist(t,time,{still:stillView,markAvailable,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked});
     const damage=trackDamage(t);
     // Adding the same live track again updates its record instead of counting it twice.
     let record=t.batchKey && batch.get(t.batchKey);
@@ -466,7 +467,7 @@ function addToBatch(source) {
     const verdict=itemVerdict(t,checks,damage);
     Object.assign(record,{source,colour:t.colour,type,title:verdictTitle(verdict,type),state:itemState(checks,damage),damage,verdict,
       checks:checks.map(({name,state,detail})=>({name,state,detail})),barcode:read.code,product:read.product?.name || null,
-      thumbnail:t.thumbnail || null,saved_at:new Date().toISOString()});
+      container_shape:t.condition || null,thumbnail:t.thumbnail || null,saved_at:new Date().toISOString()});
     if(record.thumbnail)batchThumbs.add(record.thumbnail);
     batch.set(record.key,record);
   }
@@ -559,10 +560,11 @@ function exportScan() {
   const report={schema_version:3,official_refund_decision:false,created_at:new Date().toISOString(),model:modelName,source_pixels:$('source-resolution').textContent,
     acceptance_verified:false,emptiness_verified:false,condition_experimental:true,condition_photo_test:conditionOnly,
     items:tracks.visible(now(),stillView || !liveScanning).map(t=>{
-      const checks=trackChecklist(t,now(),{still:stillView,markAvailable,conditionAvailable,conditionEnabled:$('condition-test').checked}),damage=trackDamage(t);
+      const checks=trackChecklist(t,now(),{still:stillView,markAvailable,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked}),damage=trackDamage(t);
+      const type=trackProduct(t,stillView).product?.container_class || t.type;
       return {id:t.id,colour:t.colour,in_view:t.current,bbox:t.box,
       type:t.type,detector_score:t.score,barcode_reads:Object.fromEntries(t.codes),product:trackProduct(t,stillView).product,
-      bcrs_mark:t.mark,bottle_shape:t.condition,damage,checks,verdict:itemVerdict(t,checks,damage)};}),
+      bcrs_mark:t.mark,container_shape:t.condition,bottle_shape:type==='plastic_bottle'?t.condition:null,damage,checks,verdict:itemVerdict(t,checks,damage)};}),
     ...(latestFrame?.diagnostics?{detection_diagnostics:latestFrame.diagnostics}:{}),
     batch:{summary:batchSummary(),items:[...batch.values()].map(({thumbnail,...record})=>record)}};
   const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),link=element('a');
@@ -608,6 +610,8 @@ function tickClock() {
 tickClock();setInterval(tickClock,1000);
 fetch('/api/health').then(response=>response.json()).then(health=>{
   modelName=health.model;markAvailable=Boolean(health.experimental_mark_available);conditionAvailable=Boolean(health.experimental_condition_available);closeupAvailable=Boolean(health.experimental_closeup_available);
+  conditionClasses=health.experimental_condition_classes || (conditionAvailable?['plastic_bottle']:[]);
+  $('condition-note').textContent=conditionClasses.includes('metal_can')?'Bottle and can shape models loaded. Shape is not a damage percentage or an emptiness check.':'Bottle shape only; can shape model not loaded. Shape does not verify all damage or emptiness.';
   if(health.status!=='ready')say('The detection model is offline. Restart the scanner to load it.');
   $('condition-controls').hidden=!conditionAvailable;render();
 }).catch(()=>{say('The local analysis server is unavailable.');});

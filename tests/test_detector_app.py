@@ -575,17 +575,25 @@ class DetectorAppTests(unittest.TestCase):
         from urllib.parse import urlencode
         calls = []
         class Preview:
+            supported_classes = ["plastic_bottle", "metal_can"]
             def predict(self, image, regions, classes):
                 calls.append((image, regions, classes))
                 return {"observations": [{"label": "crushed", "confidence": .9}], "experimental": True}
         server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.detector, condition_preview=Preview()))
         worker = threading.Thread(target=server.serve_forever, daemon=True); worker.start()
         try:
+            with urlopen(f"http://127.0.0.1:{server.server_port}/api/health") as response:
+                self.assertEqual(json.load(response)["experimental_condition_classes"], ["plastic_bottle", "metal_can"])
             query = urlencode({"regions": json.dumps([[.1, .2, .8, .9]]), "classes": json.dumps(["plastic_bottle"])})
             request = Request(f"http://127.0.0.1:{server.server_port}/api/condition?{query}", data=b"test-image", headers={"Content-Type": "image/jpeg"})
             with urlopen(request) as response:
                 self.assertEqual(json.load(response)["observations"][0]["label"], "crushed")
             self.assertEqual(calls, [(b"test-image", [[.1, .2, .8, .9]], ["plastic_bottle"])])
+            query = urlencode({"regions": json.dumps([[0, 0, 1, 1]]), "classes": json.dumps(["metal_can"])})
+            with urlopen(Request(f"http://127.0.0.1:{server.server_port}/api/condition?{query}", data=b"can-image",
+                                 headers={"Content-Type": "image/jpeg"})) as response:
+                self.assertEqual(json.load(response)["observations"][0]["label"], "crushed")
+            self.assertEqual(calls[-1], (b"can-image", [[0, 0, 1, 1]], ["metal_can"]))
         finally:
             server.shutdown(); server.server_close(); worker.join(timeout=2)
         request = Request(self.base + "/api/condition", data=b"test-image", headers={"Content-Type": "image/jpeg"})

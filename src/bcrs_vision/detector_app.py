@@ -997,6 +997,8 @@ def make_handler(
                      "catalog_products": len(product_catalog),
                      "experimental_mark_available": mark_preview is not None,
                      "experimental_condition_available": condition_preview is not None,
+                     "experimental_condition_classes": getattr(condition_preview, "supported_classes",
+                         [getattr(condition_preview, "container_class", "plastic_bottle")] if condition_preview is not None else []),
                      "experimental_closeup_available": closeup_type is not None},
                 )
                 return
@@ -1141,12 +1143,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--condition-weights", type=Path, help="Experimental public-only plastic bottle shape classifier. "
                         "Default: the bottle_shape_experimental model in configs/runtime-models.json")
     parser.add_argument("--closeup-weights", type=Path, help="Experimental bottle/can classifier for containers held close to the camera")
+    parser.add_argument("--can-condition-weights", type=Path,
+                        help="Can-shape checkpoint; auto-loads the local PSU pilot if present")
     args = parser.parse_args(argv)
     weights = args.weights or manifest_weights("container")
     args.mark_weights = args.mark_weights or manifest_weights("bcrs_mark")
     args.condition_weights = args.condition_weights or manifest_weights("bottle_shape_experimental")
+    local_can_weights = REPO_ROOT / "runs/condition/psu-can-mobilenet-v1/best.pt"
+    args.can_condition_weights = args.can_condition_weights or (local_can_weights if local_can_weights.is_file() else None)
     print(f"Container model: {weights}\nMark model: {args.mark_weights}\n"
-          f"Shape model: {args.condition_weights}", flush=True)
+          f"Shape model: {args.condition_weights}\nCan shape model: {args.can_condition_weights or 'not loaded'}", flush=True)
     detector = UltralyticsDetector(
         weights,
         device=args.device,
@@ -1162,8 +1168,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         # local Metal backend. Share the execution lock on this device; CPU
         # image analysis and independent barcode requests remain parallel.
         preview.lock = detector._lock
-    from bcrs_vision.condition_preview import ConditionPreview
-    condition = ConditionPreview(args.condition_weights) if args.condition_weights else None
+    from bcrs_vision.condition_preview import ConditionPreview, ConditionModels
+    shape_models = [ConditionPreview(args.condition_weights)] if args.condition_weights else []
+    if args.can_condition_weights:
+        shape_models.append(ConditionPreview(args.can_condition_weights, container_class="metal_can"))
+    condition = ConditionModels(*shape_models) if shape_models else None
     from bcrs_vision.closeup_type import CloseupType
     closeup = CloseupType(args.closeup_weights) if args.closeup_weights else None
     handler = make_handler(detector, product_catalog=load_product_catalog(args.product_catalog),

@@ -26,6 +26,24 @@ function scanner(){
  return {run:code=>vm.runInContext(code,context),element,advance:ms=>time+=ms};
 }
 const frame={width:1000,height:1000,detections:[{class_name:'plastic_bottle',confidence:.85,bbox_xyxy:[100,100,300,900]},{class_name:'metal_can',confidence:.9,bbox_xyxy:[600,200,850,800]}]};
+test('loaded can condition model runs per item and reaches cards, batch and export',async()=>{
+ const s=scanner();for(let i=0;i<4;i++)await Promise.resolve();
+ s.run(`tracks.update(${JSON.stringify(frame)},0,true);stillView=true;liveSession=5;conditionAvailable=true;
+ conditionClasses=['plastic_bottle','metal_can'];markAvailable=false;let requests=[];
+ fetch=async url=>{requests.push(url);return {ok:true,json:async()=>url.startsWith('/api/condition')?
+ {model:'router',observations:[{label:'crushed',confidence:.95,container_class:'metal_can',model:'psu-can'}]}:{barcodes:[]}}};`);
+ await s.run('launchDetail(tracks.items.get(2),{width:1000,height:1000},5,true)');
+ assert.match(s.run('requests.find(url=>url.startsWith("/api/condition"))'),/metal_can/);
+ assert.equal(s.run('cards.get(2).rows[4].name.textContent'),'Can shape');
+ assert.equal(s.run('cards.get(2).rows[4].detail.textContent'),'Crushed or flattened. Check by hand');
+ assert.equal(s.run('tracks.items.get(1).condition'),null);
+ assert.equal(s.run('tracks.items.get(2).condition.model'),'psu-can');
+ s.run('addToBatch("test");let exported;URL.createObjectURL=blob=>{exported=blob;return "test";};exportScan();');
+ const report=JSON.parse(await s.run('exported.text()'));
+ assert.equal(report.items[1].container_shape.label,'crushed');
+ assert.equal(report.items[1].bottle_shape,null);
+ assert.equal(report.batch.items[1].container_shape.model,'psu-can');
+});
 test('native crops keep camera pixels and map evidence back to source coordinates',()=>{
  const s=scanner();s.run('const crop=itemCrop({width:3840,height:2160},[.1,.2,.3,.8]);');
  assert.equal(s.run('crop.canvas.width'),876);assert.equal(s.run('crop.canvas.height'),1400);

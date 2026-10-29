@@ -132,3 +132,12 @@ test('codeBoxes keeps the latest box per decoded code',()=>{
  ts.applyDetail(ts.snapshot(t),{barcode:{barcodes:[{type:'EAN_13',value:'222'}]}},300,true);
  assert.equal(t.codeBoxes.has('EAN_13: 222'),false);
 });
+test('can shape is assessed only when its model is loaded and evidence matches its type',()=>{
+ const ts=new ContainerTracks();ts.update(frame([positions[0]],['metal_can']),0,true);
+ const t=ts.items.get(1),options={still:true,conditionClasses:['plastic_bottle','metal_can']};
+ assert.equal(trackChecklist(t,0,options)[4].state,'waiting');
+ ts.applyDetail(ts.snapshot(t),{condition:{model:'can',observations:[{label:'intact',container_class:'metal_can',confidence:.9}]}},100,true);
+ assert.equal(trackChecklist(t,100,options)[4].detail,'Non-crushed');
+ assert.equal(trackChecklist(t,3101,{...options,still:false})[4].state,'waiting');
+ t.type='plastic_bottle';assert.equal(trackChecklist(t,100,options)[4].state,'waiting');
+});

@@ -147,7 +147,7 @@ class ContainerTracks {
       (this.ownsRegion(t,m.frame_box)));
     if (marks.length) t.mark={...marks.sort((a,b)=>b.confidence-a.confidence)[0], seenAt:now};
     if (detail.condition?.observations?.length) {
-      t.condition={...detail.condition.observations[0],model:detail.condition.model}; t.conditionAt=now;
+      t.condition={...detail.condition.observations[0],model:detail.condition.observations[0].model || detail.condition.model}; t.conditionAt=now;
     }
     // A barcode-only request cannot erase a recent mark outline. Each channel
     // keeps its own measured geometry and expires after motion/time checks.
@@ -200,9 +200,10 @@ function trackGuidance(t,now,{still=false,frameSize=[0,0],markAvailable=true}={}
   if(t.guidanceCandidate?.code!==code)t.guidanceCandidate={code,since:now};
   return still || now-t.guidanceCandidate.since>=800 ? {code,message} : {code:'checking',message:'Checking…'};
 }
-function trackChecklist(t,now,{still=false,markAvailable=true,conditionAvailable=true,conditionEnabled=true}={}) {
+function trackChecklist(t,now,{still=false,markAvailable=true,conditionAvailable=true,conditionEnabled=true,conditionClasses=['plastic_bottle']}={}) {
   const read=trackProduct(t,still), type=read.product?.container_class || t.type;
-  const condition=t.condition && (still || now-t.conditionAt<3000) ? t.condition : null;
+  const condition=t.condition && (!t.condition.container_class || t.condition.container_class===type) && (still || now-t.conditionAt<3000) ? t.condition : null;
+  const shapeEnabled=conditionAvailable && conditionEnabled && conditionClasses.includes(type);
   const volume=read.product?.volume_ml;
   return [
     {name:'Container',state:t.current?'pass':'waiting',
@@ -217,8 +218,8 @@ function trackChecklist(t,now,{still=false,markAvailable=true,conditionAvailable
     {name:'BCRS mark',state:!markAvailable?'unavailable':t.mark&&t.mark.confidence>=.75?'pass':t.mark?'working':'waiting',
       detail:!markAvailable?'Mark check is off':t.mark&&t.mark.confidence>=.75?'Mark seen on this item':t.mark?'Possible mark, checking':'Looking for the mark',
       tech:t.mark?`Mark score ${Math.round(t.mark.confidence*100)}%`:''},
-    {name:'Bottle shape',state:!conditionAvailable || !conditionEnabled || (type==='metal_can' && !condition)?'unavailable':condition?.label==='intact'?'pass':condition?.label==='crushed'?'warn':condition?'working':'waiting',
-      detail:!conditionAvailable || !conditionEnabled?'Shape check is off':condition?(condition.label==='intact'?'Looks intact':condition.label==='crushed'?'Crushed or flattened. Check by hand':'Unclear'):type==='metal_can'?'Plastic bottles only':'Checking the shape',
+    {name:type==='metal_can'?'Can shape':'Bottle shape',state:!shapeEnabled?'unavailable':condition?.label==='intact'?'pass':condition?.label==='crushed'?'warn':condition?'working':'waiting',
+      detail:!conditionAvailable || !conditionEnabled?'Shape check is off':!shapeEnabled?'Shape model not loaded for this type':condition?(condition.label==='intact'?(type==='metal_can'?'Non-crushed':'Looks intact'):condition.label==='crushed'?'Crushed or flattened. Check by hand':'Unclear'):'Checking the shape',
       tech:condition && condition.confidence!=null?`Shape score ${Math.round(condition.confidence*100)}% (experimental)`:''}
   ];
 }

@@ -107,6 +107,11 @@ Local outputs:
 
 The condition loader requires an explicit `metal_can` class for this checkpoint
 and rejects it as a replacement for the default bottle model. Standalone testing
-uses already cropped single-can images. Can inference is not enabled in the live
-scanner by this experiment. A next useful assessment is a reviewed set from a
-different public source before any default scanner integration.
+uses already cropped single-can images. The live scanner now auto-loads this
+local can checkpoint alongside the bottle model if the file exists. Override
+with `--can-condition-weights`; the file remains local and is not included in a
+fresh clone. Health reports the available condition classes. Detected cans get
+a **Can shape** checklist result: Non-crushed, Crushed or flattened, or Unclear.
+The result is experimental, not a damage percentage or an official acceptance
+decision. A next useful assessment is a reviewed set from a different public
+source and real camera views. No such evaluation has been completed.

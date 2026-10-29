@@ -224,6 +224,25 @@ SAHI is not a dependency of this implementation.
 
 ## Shape experiment
 
+The scanner also auto-loads `runs/condition/psu-can-mobilenet-v1/best.pt` when
+present locally, or the explicit `--can-condition-weights` path. This is a
+separate Portland State can-shape experiment, not a replacement bottle model.
+`/api/health` advertises `experimental_condition_classes`; the browser schedules
+each detected item's crop only for its supported type. Mixed condition requests
+are routed to the corresponding models with original indexes preserved.
+
+Can cards show **Can shape**: Non-crushed, Crushed or flattened (check by hand),
+or Unclear. Missing can weights leave that check unavailable without preventing
+bottle scanning. Shape confidence is not physical damage %, which remains
+unmeasured. Model/type evidence is recorded in batch and scan exports as
+`container_shape`; the legacy `bottle_shape` export field is empty for cans.
+The shared **Check container shape** toggle controls both types. The dedicated
+cropped-bottle photo test still assesses bottles only. Can assessment requires
+a detected, sufficiently detailed can crop and cannot recover a missed detector
+proposal. See [the can experiment](experiments/psu-can-condition.md) for source,
+results and limitations. Can weights and source images are local, ignored data;
+a fresh clone requires preparing/training the experiment or an authorised copy.
+
 The shape classifier is MobileNetV3 Small trained solely on public WaRP-C
 plastic-bottle crops. Its labels describe unflattened versus crushed/flattened
 shape. Validation, training details and limits are in
