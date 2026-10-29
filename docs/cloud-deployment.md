@@ -1,7 +1,10 @@
 # Cloud deployment
 
 The hosted scanner runs the same `bcrs_vision.detector_app` server as the local
-console, on a free CPU Hugging Face Space built from a Docker image. Phones open
+console, on a CPU Hugging Face Space built from a Docker image. Hosting a
+Docker Space on the basic CPU hardware requires the owning account to have a
+Hugging Face PRO subscription; a free account can create only static Spaces,
+which cannot run the Python server. Phones open
 the Space's HTTPS address, which browsers require before granting camera
 access; frames are sent to the server and results are returned to the page.
 The local console remains the offline fallback for the live demonstration.
@@ -33,8 +36,9 @@ python scripts/deploy_hf_space.py <hf-username>/bcrs-vision
 `hf auth login` asks for an access token with write permission, created under
 Hugging Face **Settings → Access Tokens**. The token is stored by the
 Hugging Face client outside the repository; never commit it. Add `--private`
-on the first upload to create a private Space, which then requires a signed-in
-team account to open.
+on the first upload to create a private Space. A private Space on a personal
+account can be opened only by its owner; change its visibility to public under
+the Space's **Settings** before sharing the address.
 
 The first build takes several minutes. Follow it in the Space's **Logs** tab;
 the server is ready when it prints `Detector app: http://0.0.0.0:7860`.
@@ -55,12 +59,12 @@ on that network can then reach the scanner.
 
 ## Known limits
 
-- Free Spaces have no GPU. The live view sends several requests per frame
+- The basic CPU hardware has no GPU. The live view sends several requests per frame
   (detection, barcode, mark, shape), so live scanning may lag on a phone
   connection; **Capture a still** and **Open photos** are less affected.
   Latency is to be measured and reduced with exported models; see the
   [roadmap](roadmap.md) phase 4.
-- Free Spaces sleep when unused. Open the address a few minutes before a
+- Basic CPU Spaces sleep when unused. Open the address a few minutes before a
   demonstration so the first request does not wait for start-up.
 - Uploaded frames are processed in memory and are not written to disk by the
   application. A public Space can nevertheless be used by anyone with its
