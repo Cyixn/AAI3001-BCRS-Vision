@@ -1,0 +1,48 @@
+import hashlib
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from deploy_hf_space import stage, verified_models  # noqa: E402
+
+
+class VerifiedModelsTest(unittest.TestCase):
+    def write_manifest(self, root: Path, data: bytes, recorded: bytes) -> Path:
+        (root / "model.pt").write_bytes(data)
+        manifest = root / "runtime-models.json"
+        manifest.write_text(json.dumps({"models": [
+            {"path": "model.pt", "sha256": hashlib.sha256(recorded).hexdigest()}]}), encoding="utf-8")
+        return manifest
+
+    def test_matching_model_is_returned(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            manifest = self.write_manifest(root, b"weights", b"weights")
+            self.assertEqual(verified_models(manifest, root), [root / "model.pt"])
+
+    def test_changed_model_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            manifest = self.write_manifest(root, b"weights", b"other")
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                verified_models(manifest, root)
+
+
+class StageTest(unittest.TestCase):
+    def test_space_contains_app_models_and_docker_files_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            files = stage(Path(folder))
+        self.assertIn("Dockerfile", files)
+        self.assertIn("README.md", files)
+        self.assertIn("configs/runtime-models.json", files)
+        self.assertIn("src/bcrs_vision/detector_app.py", files)
+        self.assertIn("runs/detect/drive-v2-negatives-seed3002/weights/best.pt", files)
+        self.assertFalse(any("__pycache__" in name or name.startswith(("data/", "tests/", "docs/"))
+                             for name in files))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1134,6 +1134,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="Include per-stage candidate boxes and counts in detection responses and scan exports")
     parser.add_argument("--display-confidence", type=float, default=0.30,
                         help="Minimum displayed single-container score; batch count uses at least 0.30")
+    parser.add_argument("--host", default="127.0.0.1",
+                        help="Interface to listen on; use 0.0.0.0 only inside a hosted container")
     parser.add_argument("--port", type=int, default=8768)
     parser.add_argument("--product-catalog", type=Path, help="Optional photo-checked product-volume JSON catalog")
     parser.add_argument("--mark-weights", type=Path, help="BCRS mark detector; never establishes refund eligibility. "
@@ -1168,8 +1170,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     closeup = CloseupType(args.closeup_weights) if args.closeup_weights else None
     handler = make_handler(detector, product_catalog=load_product_catalog(args.product_catalog),
                            mark_preview=preview, condition_preview=condition, closeup_type=closeup)
-    with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
-        print(f"Detector app: http://127.0.0.1:{server.server_port}", flush=True)
+    with ThreadingHTTPServer((args.host, args.port), handler) as server:
+        print(f"Detector app: http://{args.host}:{server.server_port}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
