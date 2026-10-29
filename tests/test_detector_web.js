@@ -37,6 +37,12 @@ test('item cards have separate five-check lists and video outlines contain no te
  assert.equal(s.element('live-overlay').children.length,2);
  for(const box of s.element('live-overlay').children)assert.equal(box.textContent,'');
 });
+test('optional detection stages appear only in scan details',()=>{
+ const s=scanner();s.run(`latestFrame={diagnostics:{full_frame_imgsz:1280,counts:{full_frame:3,merged:2,displayed:1}}};render();`);
+ assert.equal(s.element('detection-stages').hidden,false);
+ assert.match(s.element('detection-stages').textContent,/1280px.*full frame: 3.*displayed: 1/);
+ s.run('latestFrame=null;render();');assert.equal(s.element('detection-stages').hidden,true);
+});
 test('guidance stays on its item card and clears after the scan recovers',async()=>{
  const s=scanner();await Promise.resolve();
  s.run(`stillView=true;sourceImage={width:1000,height:1000};tracks.update(${JSON.stringify(frame)},0,true);
@@ -141,10 +147,26 @@ test('live discovery advances one view per update without blocking full sweeps',
  assert.match(s.run('requested[0]'),/search=0/);assert.match(s.run('requested[1]'),/search=1/);assert.match(s.run('requested[2]'),/search=2/);
  assert.doesNotMatch(s.run('requested.join()'),/recover/);
 });
+test('live crop scheduling uses server regions, favours discovery and resets with tracks',async()=>{
+ const s=scanner();await Promise.resolve();
+ s.run(`liveScanning=true;liveSession=1;queueDetail=()=>{};
+ tracks.update({width:1000,height:1000,detections:[{class_name:'plastic_bottle',confidence:.4,bbox_xyxy:[100,100,300,900]}]},0,true);
+ $('camera').videoWidth=1000;$('camera').videoHeight=1000;
+ searchRegions=[[.1,.1,.3,.9],[.5,0,1,1]];searchViews=2;
+ let requested=[];fetch=async url=>{requested.push(url);return {ok:true,json:async()=>({width:1000,height:1000,
+ detections:[{class_name:'plastic_bottle',confidence:.4,bbox_xyxy:[100,100,300,900]}],inference_ms:20})}};`);
+ await s.run('detectLive(1)');await s.run('detectLive(1)');await s.run('detectLive(1)');
+ assert.match(s.run('requested[0]'),/search=1/);
+ assert.match(s.run('requested[1]'),/search=0/);
+ assert.match(s.run('requested[2]'),/focus=/);
+ // Focus cooldown gives discovery another slot, even while the item stays weak.
+ await s.run('detectLive(1)');assert.match(s.run('requested[3]'),/search=/);
+ s.run('clearTracks()');assert.equal(s.run('searchedViews.size'),0);assert.equal(s.run('searchRegions.length'),0);
+});
 
 test('small tracked items get one native focus hint between periodic recoveries',async()=>{
  const s=scanner();await Promise.resolve();s.advance(200);
- s.run(`liveScanning=true;liveSession=1;liveTurn=1;queueDetail=()=>{};
+ s.run(`liveScanning=true;liveSession=1;liveTurn=2;queueDetail=()=>{};
  tracks.update({width:1000,height:1000,detections:[{class_name:'plastic_bottle',confidence:.4,bbox_xyxy:[100,100,300,900]}]},0,true);
  $('camera').videoWidth=1920;$('camera').videoHeight=1080;
  let requested;fetch=async url=>{requested=url;return {ok:true,json:async()=>({width:1280,height:720,detections:[],inference_ms:20})}};`);
@@ -153,7 +175,7 @@ test('small tracked items get one native focus hint between periodic recoveries'
 
 test('a discovered bottle reuses its successful search context for live tracking',async()=>{
  const s=scanner();await Promise.resolve();s.advance(200);
- s.run(`liveScanning=true;liveSession=1;liveTurn=1;queueDetail=()=>{};
+ s.run(`liveScanning=true;liveSession=1;liveTurn=2;queueDetail=()=>{};
  tracks.update({width:1000,height:1000,detections:[{class_name:'plastic_bottle',confidence:.45,bbox_xyxy:[100,100,300,900],focused_view:true,search_view:19}]},0,true);
  $('camera').videoWidth=1920;$('camera').videoHeight=1080;
  let requested;fetch=async url=>{requested=url;return {ok:true,json:async()=>({width:1920,height:1080,detections:[],inference_ms:20})}};`);

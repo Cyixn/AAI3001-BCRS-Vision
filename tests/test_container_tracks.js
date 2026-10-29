@@ -4,6 +4,36 @@ const {ContainerTracks,trackProduct,trackChecklist}=require('../src/bcrs_vision/
 const frame=(positions,classes=[])=>({width:1000,height:1000,detections:positions.map((box,i)=>({bbox_xyxy:box.map(v=>v*1000),class_name:classes[i]||'plastic_bottle',confidence:.8}))});
 const positions=Array.from({length:5},(_,i)=>[.02+i*.19,.2,.17+i*.19,.8]);
 const decoded=(value,box)=>({barcode:{barcodes:[{type:'EAN_13',value,frame_box:box}],product_matches:[{barcode_type:'EAN_13',barcode:value,container_class:'plastic_bottle',volume_ml:425,name:'Test catalogue'}]}});
+const {nextDiscoveryView,sameContainerBox}=require('../src/bcrs_vision/detector_web/container-tracks.js');
+
+test('discovery prioritises uncovered crops without starving covered or rotated views',()=>{
+ const regions=[[0,0,.5,1],[.5,0,1,1],[.5,0,1,1]],visited=new Set();
+ const items=[{current:true,box:[0,0,.5,1]}];
+ assert.deepEqual(Array.from({length:3},()=>nextDiscoveryView(regions,items,visited)),[1,2,0]);
+ assert.equal(nextDiscoveryView(regions,items,visited),1);
+ assert.equal(nextDiscoveryView(regions,[{...items[0],current:false}],new Set()),0);
+});
+test('browser merging preserves overlapping neighbours and crossing outlines',()=>{
+ const boxes=[[.1,.1,.3,.7],[.16,.1,.36,.7]];
+ assert.equal(sameContainerBox(...boxes),false);
+ const ts=new ContainerTracks();ts.update(frame(boxes),0,true);assert.equal(ts.visible(0,true).length,2);
+ assert.equal(sameContainerBox(boxes[0],[.09,.3,.31,.45]),false);
+ assert.equal(sameContainerBox(boxes[0],[.105,.105,.305,.705]),true);
+});
+test('a more confident end fragment cannot replace the credible whole outline',()=>{
+ const ts=new ContainerTracks();const result=frame([[.1,.2,.9,.4],[.5,.205,.9,.395]]);
+ result.detections[0].confidence=.63;result.detections[1].confidence=.67;
+ ts.update(result,0,true);assert.equal(ts.visible(0,true).length,1);
+ assert.deepEqual(ts.visible(0,true)[0].box,[.1,.2,.9,.4]);
+});
+test('browser shape comparisons use source pixels rather than stretched normalised axes',()=>{
+ const a=[.1,.2,.5,.6],b=[.3,.21,.5,.59];
+ assert.equal(sameContainerBox(a,b,2),true);
+ const ts=new ContainerTracks();ts.update({width:2000,height:1000,detections:[
+  {bbox_xyxy:[200,200,1000,600],class_name:'plastic_bottle',confidence:.7},
+  {bbox_xyxy:[600,210,1000,590],class_name:'plastic_bottle',confidence:.8}]},0,true);
+ assert.equal(ts.visible(0,true).length,1);assert.deepEqual(ts.items.get(1).box,a);
+});
 test('five objects keep independent IDs and evidence when detection order reverses',()=>{
  const ts=new ContainerTracks();ts.update(frame(positions),0);ts.update(frame([...positions].reverse()),100);
  assert.equal(ts.visible(100).length,5);assert.equal(new Set(ts.visible(100).map(t=>t.colour)).size,5);

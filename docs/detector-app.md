@@ -75,6 +75,56 @@ trusted plastic-bottle class. It does not assess cans, holes or hidden liquid.
 
 ## Processing and evidence isolation
 
+### Detection resolution and diagnostics
+
+Bulk full-frame inference defaults to 1280 pixels, selected after the user's
+live comparison showed improved detection. Enable diagnostics with:
+
+```powershell
+.\.venv\Scripts\python.exe -m bcrs_vision.detector_app --device cpu --diagnostics
+```
+
+`--bulk-imgsz` accepts 640, 960 and 1280. It changes only the full-frame bulk
+pass; cropped searches remain at their existing sizes. The 0.30 minimum bulk
+display threshold is unchanged. For lower latency, use `--bulk-imgsz 960`.
+The improvement is user-observed, not a measured held-out accuracy result;
+this checkout contains no dataset images. The real checkpoint was smoke-tested
+on a blank frame at 960 and 1280; that is a runtime check, not an accuracy benchmark.
+
+With `--diagnostics`, expand **Scan details** to see candidate counts through
+full-frame output, mapped search candidates, face filtering, refinement, merging,
+and display filtering. **Export scan** includes the last detection response's
+per-stage boxes, scores, thresholds and resolution. It is a frame snapshot,
+not a tracking history. These are post-model proposals, not raw network logits.
+Search candidates have already passed crop-edge checks, and refinement can add
+boxes, so counts need not decrease at every stage. Diagnostics are off by default
+and add no inference calls. Single-item full-frame inference remains at 640.
+
+For a repeatable comparison on existing photos:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/compare_detection_resolution.py data/interim/pilot50 --sizes 960 1280 --mode still --repeats 3
+```
+
+Restore existing images first; empty directories fail explicitly before loading
+the model. The script warms each configuration and writes a JSON report to
+`runs/detect/resolution-comparison.json`. It preserves original still pixels.
+For an existing YOLO validation split, pass its image and label directories:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/compare_detection_resolution.py data/processed/pilot-yolo/images/val --labels data/processed/pilot-yolo/labels/val --sizes 960 1280
+```
+
+Labels must mirror image paths; negatives require explicit empty label files.
+Labelled reports include same-class IoU >= 0.5 matches, misses, extras, precision,
+recall, exact-scene counts and matches at each stage. Unlabelled reports show
+boxes and timing only; more boxes do not prove better detection. Use development
+or validation images for selection and preserve the final test set.
+`--mode live-step` caps uploads at 1920 pixels, uses JPEG quality 94, and measures
+the bulk fast path with search view 0. It does not measure a complete live
+discovery cycle, browser latency, tracking, or barcode/mark workers. The tool
+does not automatically select a resolution or modify runtime configuration.
+
 ### Scan guidance
 
 Guidance also appears directly below the camera/photo, with the item's matching
@@ -103,23 +153,31 @@ may supply different dimensions, which are displayed. Explicit device selection
 avoids an unwanted browser-default camera. Captures keep the native orientation.
 
 Container frames are capped at 1920 pixels on the longest edge. Frequent live
-box updates use a full-frame 960 model pass with face rejection plus one 640
+box updates use a full-frame 1280 model pass with face rejection plus one 640
 search view. Discovery includes quarter turns of the full image and overlapping
 shallow landscape strips, plus overlapping tall and wide crops for table-sized
 samples. A 16:9 image has 48 search views. Tall and rotated wide crops are
 interleaved, with central wide views first so sideways discovery does not wait
-behind an upright-only sweep. Live frames alternate discovery with
-rechecking the successful search context of a tracked small/rotated item; stills
-inspect every view. This spreads recovery work across frames rather than
+behind an upright-only sweep. Live scanning reserves two discovery slots for
+each eligible recovery slot. Discovery visits every view once per cycle,
+ranking regions with less coverage by current containers first. Repeated
+orientations of a region still receive separate visits. Recovery prioritises
+recently missing items, then the least recently focused small/rotated item,
+with a 350 ms cooldown per item. It rechecks the successful search context or
+the item's native crop; stills inspect every view. This spreads recovery work across frames rather than
 periodically blocking all boxes with a complete sweep. A crop hint selects pixels
 and cannot create a model detection. Native barcode/mark crops remain separate.
 Missing fast-frame observations hold their last measured outline for at most
 500 ms, then only the three-second absent card remains. No synthetic frame-rate
 interpolation occurs.
 
-Crop-edge fragments are rejected. Merging uses IoU plus at least 80 percent
-coverage of the smaller box and aligned narrow-axis centres, preventing a bottle's
-partial top view from generating a second item while preserving adjacent objects.
+Crop-edge fragments are rejected. Bulk merging requires matching axis orientation
+and comparable narrow-axis width. IoU overlap alone cannot discard offset
+neighbours: narrow-axis centres must align, unless IoU is at least 0.85.
+Fragments require at least 80 percent containment and aligned centres. A weak,
+oversized enclosing proposal can still be discarded in favour of its stronger
+individual box. Browser deduplication uses source pixel aspect ratio and the
+same orientation/alignment guards; geometry cannot establish physical identity.
 When two such proposals represent a complete item and one end of it, keep the
 credible containing outline even if the end has a slightly higher score. This
 requires matching orientation and comparable narrow-axis width; a scene-wide

@@ -10,7 +10,7 @@ function trackIoU(a, b) {
   return overlap / Math.max(Number.EPSILON, area(a) + area(b) - overlap);
 }
 function normalizedDetection(d, width, height) {
-  return {...d, box: d.bbox_xyxy.map((v, i) => Math.max(0, Math.min(1, v / (i % 2 ? height : width)))),
+  return {...d, sourceAspect:width/height, box: d.bbox_xyxy.map((v, i) => Math.max(0, Math.min(1, v / (i % 2 ? height : width)))),
     polygon: d.polygon_xy?.map(([x, y]) => [x / width, y / height])};
 }
 function regionCoverage(box, region) {
@@ -19,19 +19,40 @@ function regionCoverage(box, region) {
     Math.max(0, Math.min(box[3], region[3]) - Math.max(box[1], region[1]));
   return area > 0 ? overlap / area : 0;
 }
-function sameContainerBox(a, b) {
-  if (trackIoU(a,b)>=.5) return true;
-  const ax=a[2]-a[0], ay=a[3]-a[1], bx=b[2]-b[0], by=b[3]-b[1];
+function sameContainerBox(a, b, aspect=1) {
+  const ax=(a[2]-a[0])*aspect, ay=a[3]-a[1], bx=(b[2]-b[0])*aspect, by=b[3]-b[1];
+  const sameAxis=(ax>ay)===(bx>by);
+  const comparable=Math.max(Math.min(ax,ay),Math.min(bx,by))<=1.5*Math.min(ax,ay,bx,by);
   const aligned=Math.min(ax,bx)<Math.min(ay,by)
-    ? Math.abs(a[0]+a[2]-b[0]-b[2])/2<=.2*Math.min(ax,bx)
+    ? Math.abs(a[0]+a[2]-b[0]-b[2])*aspect/2<=.2*Math.min(ax,bx)
     : Math.abs(a[1]+a[3]-b[1]-b[3])/2<=.2*Math.min(ay,by);
-  return aligned && Math.max(regionCoverage(a,b),regionCoverage(b,a))>=.80;
+  const iou=trackIoU(a,b);
+  return sameAxis && comparable && ((aligned || iou>=.85) && iou>=.5 ||
+    aligned && Math.max(regionCoverage(a,b),regionCoverage(b,a))>=.80);
 }
 function distinctDetections(detections) {
   const kept=[];
-  for(const d of [...detections].sort((a,b)=>b.confidence-a.confidence))
-    if(!kept.some(p=>sameContainerBox(p.box,d.box)))kept.push(d);
+  const area=b=>(b[2]-b[0])*(b[3]-b[1]);
+  for(const d of [...detections].sort((a,b)=>b.confidence-a.confidence)) {
+    const index=kept.findIndex(p=>sameContainerBox(p.box,d.box,d.sourceAspect));
+    if(index<0)kept.push(d);
+    else if(d.confidence>=.3 && area(d.box)>area(kept[index].box)*1.25 && regionCoverage(d.box,kept[index].box)>=.9)kept[index]=d;
+  }
   return detections.filter(d=>kept.includes(d));
+}
+// Visit every view once per cycle, choosing least-covered regions first.
+// Known items only rank crops; they never manufacture a detection.
+function nextDiscoveryView(regions,items,visited) {
+  if(visited.size>=regions.length)visited.clear();
+  const current=items.filter(t=>t.current);
+  let selected=-1,best=Infinity;
+  regions.forEach((region,index)=>{
+    if(visited.has(index))return;
+    const coverage=Math.min(1,current.reduce((sum,t)=>sum+regionCoverage(t.box,region),0));
+    if(coverage<best){best=coverage;selected=index;}
+  });
+  if(selected>=0)visited.add(selected);
+  return selected;
 }
 class ContainerTracks {
   constructor({absenceMs = 3000, confirmationFrames = 2} = {}) {
@@ -80,7 +101,7 @@ class ContainerTracks {
     // Drop the obsolete overlapping card without transferring its evidence.
     const observed=[...this.items.values()].filter(t=>t.seenInLatest);
     for(const [id,t] of this.items)
-      if(!t.seenInLatest && observed.some(p=>sameContainerBox(t.box,p.box)))this.items.delete(id);
+      if(!t.seenInLatest && observed.some(p=>sameContainerBox(t.box,p.box,p.detection.sourceAspect)))this.items.delete(id);
     return this.visible(now, still);
   }
   observe(t,d,now,still) {
@@ -221,4 +242,4 @@ function itemState(checks,damage) {
   if(states.every(state=>state==='pass')) return 'pass';
   return states.includes('working')?'working':'waiting';
 }
-if (typeof module!=="undefined") module.exports={ContainerTracks,trackIoU,trackProduct,trackChecklist,trackDamage,itemState,regionCoverage,sameContainerBox,trackGuidance};
+if (typeof module!=="undefined") module.exports={ContainerTracks,trackIoU,trackProduct,trackChecklist,trackDamage,itemState,regionCoverage,sameContainerBox,trackGuidance,nextDiscoveryView};

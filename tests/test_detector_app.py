@@ -48,6 +48,7 @@ class BarcodeAssociationTests(unittest.TestCase):
         from PIL import Image
         detector = UltralyticsDetector.__new__(UltralyticsDetector)
         detector._confidence=.1; detector._display_confidence=.3
+        detector._bulk_imgsz=1280; detector._diagnostics=True
         detector._device='cpu'; detector._face_detector=None; detector._lock=threading.Lock()
         empty=SimpleNamespace(boxes=[],names={0:'plastic_bottle'})
         box=SimpleNamespace(conf=SimpleNamespace(item=lambda:.8), cls=SimpleNamespace(item=lambda:0),
@@ -61,6 +62,42 @@ class BarcodeAssociationTests(unittest.TestCase):
         self.assertEqual(result['detections'][0]['bbox_xyxy'],[380,100,1080,300])
         self.assertEqual(result['detections'][0]['confidence'],.8)
         self.assertTrue(result['detections'][0]['focused_view'])
+        self.assertEqual(detector._model.predict.call_args_list[0].kwargs['imgsz'],1280)
+        self.assertEqual(detector._model.predict.call_args_list[1].kwargs['imgsz'],640)
+        self.assertEqual(result['diagnostics']['counts']['full_frame'],0)
+        self.assertEqual(result['diagnostics']['counts']['displayed'],1)
+        self.assertEqual(len(result['search_regions']),result['search_views'])
+        self.assertEqual(result['search_regions'][0],[0,0,1,1])
+        self.assertTrue(all(0<=v<=1 for region in result['search_regions'] for v in region))
+
+    def test_diagnostics_distinguish_duplicate_merging_from_display_filtering(self):
+        from unittest.mock import patch, Mock
+        from io import BytesIO
+        from PIL import Image
+        detector=UltralyticsDetector.__new__(UltralyticsDetector)
+        detector._confidence=.1;detector._display_confidence=.1;detector._diagnostics=True
+        detector._device='cpu';detector._face_detector=None;detector._lock=threading.Lock()
+        def box(coords,score):
+            return SimpleNamespace(conf=SimpleNamespace(item=lambda:score),cls=SimpleNamespace(item=lambda:0),
+                                   xyxy=[SimpleNamespace(tolist=lambda:coords)])
+        result=SimpleNamespace(names={0:'plastic_bottle'},boxes=[
+            box([100,100,300,900],.8),box([110,110,300,900],.7),box([600,100,700,500],.2)])
+        detector._model=SimpleNamespace(predict=Mock(return_value=[result]))
+        payload=BytesIO();Image.new('RGB',(1000,1000)).save(payload,format='PNG')
+        with patch('bcrs_vision.detector_app._detect_faces',return_value=[]):
+            response=detector.predict(payload.getvalue(),fast=True,bulk=True)
+            detector._diagnostics=False
+            ordinary=detector.predict(payload.getvalue(),fast=True,bulk=True)
+        self.assertEqual(response['diagnostics']['counts'],{'full_frame':3,'mapped_candidates':3,
+                         'face_filtered':3,'refined':3,'merged':2,'displayed':1})
+        self.assertEqual(response['diagnostics']['display_confidence'],.3)
+        self.assertEqual(response['diagnostics']['full_frame_imgsz'],1280)
+        self.assertNotIn('diagnostics',ordinary)
+        self.assertEqual(response['detections'],ordinary['detections'])
+
+    def test_invalid_bulk_resolution_is_rejected_before_loading_model(self):
+        with self.assertRaisesRegex(ValueError,'bulk_imgsz'):
+            UltralyticsDetector(manifest_weights('container'),bulk_imgsz=1000)
 
     def test_small_discovery_views_cover_table_and_include_centered_tall_crops(self):
         views=_discovery_views(2037,1147)
@@ -165,7 +202,7 @@ class BarcodeAssociationTests(unittest.TestCase):
         self.assertEqual(len(result["detections"]), 1)
         self.assertEqual(result["detections"][0]["confidence"], .9)
         self.assertEqual(result["detections"][0]["bbox_xyxy"], [196, 204, 401, 824])
-        self.assertEqual(detector._model.predict.call_args_list[0].kwargs["imgsz"], 960)
+        self.assertEqual(detector._model.predict.call_args_list[0].kwargs["imgsz"], 1280)
         self.assertEqual(detector._model.predict.call_args_list[1].kwargs["imgsz"], 640)
 
     def test_quick_bulk_runs_one_detection_pass_without_barcode_work(self):
@@ -229,6 +266,18 @@ class BarcodeAssociationTests(unittest.TestCase):
         a = {"confidence": .9, "bbox_xyxy": [100, 100, 300, 700]}
         b = {"confidence": .8, "bbox_xyxy": [220, 100, 420, 700]}
         self.assertEqual(_deduplicate_container_boxes([a,b], merge_fragments=True), [a,b])
+
+    def test_bulk_merge_preserves_offset_neighbours_even_above_half_iou(self):
+        a={'confidence':.9,'bbox_xyxy':[100,100,300,700]}
+        b={'confidence':.8,'bbox_xyxy':[160,100,360,700]}
+        self.assertEqual(_deduplicate_container_boxes([a,b],merge_fragments=True),[a,b])
+        duplicate={'confidence':.7,'bbox_xyxy':[105,105,305,705]}
+        self.assertEqual(_deduplicate_container_boxes([a,duplicate],merge_fragments=True),[a])
+
+    def test_containment_cannot_merge_crossing_orientation_boxes(self):
+        tall={'confidence':.9,'bbox_xyxy':[100,100,300,700]}
+        wide={'confidence':.8,'bbox_xyxy':[90,300,310,450]}
+        self.assertEqual(_deduplicate_container_boxes([tall,wide],merge_fragments=True),[tall,wide])
 
     def test_weak_hand_proposal_cannot_stop_rotation_recovery(self):
         hand = {"bbox_xyxy": [895, 112, 1215, 687], "confidence": .32}

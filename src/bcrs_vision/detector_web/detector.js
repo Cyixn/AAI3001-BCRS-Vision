@@ -9,6 +9,8 @@ let updateTimes = [], latestFrame = null, conditionOnly = null;
 let closeupAvailable = false, closeupPending = false, closeupState = {history: []};
 let sourceKind='none', liveSourceKey='', searchView=0, searchViews=48, liveTurn=0, cameraConnecting=false, activeCameraLabel='Camera';
 const cards = new Map();
+let searchRegions=[];
+const searchedViews=new Set();
 // The batch keeps finished item results across photos, stills and live adds.
 const batch = new Map(), batchThumbs = new Set();
 let batchSeq = 0, registerView = 'live', registerFilter = 'all', lastItems = [];
@@ -119,19 +121,22 @@ async function detectLive(session) {
     $('camera-source-note').textContent=`${activeCameraLabel} · ${dimensions[0]>=dimensions[1]?'landscape':'portrait'} · ${dimensions.join(' × ')}`;
     $('camera-frame').style.setProperty('--source-ratio',dimensions[0]/dimensions[1]);
     const blob=await canvasBlob(frameCanvas($('camera'),1920),.94);
-    const focus=tracks.visible(now()).filter(t=>!t.current || t.score<.6 || t.detection.focused_view)
-      .sort((a,b)=>(a.focusAt || 0)-(b.focusAt || 0))[0];
-    // One extra view per frame: alternate discovery with native item tracking.
-    // Avoid periodic long sweeps freezing all boxes together.
-    const useFocus=focus && liveTurn++%2===1;
+    const items=tracks.visible(now());
+    const focus=items.filter(t=>(!t.current || t.score<.6 || t.detection.focused_view) && now()-(t.focusAt ?? -Infinity)>=350)
+      .sort((a,b)=>Number(a.current)-Number(b.current) || (a.focusAt ?? -Infinity)-(b.focusAt ?? -Infinity))[0];
+    // Two discovery slots per recovery slot, with a cooldown for known items.
+    const useFocus=focus && liveTurn++%3===2;
     if(useFocus)focus.focusAt=now();
+    const discovery=useFocus?null:searchRegions.length?nextDiscoveryView(searchRegions,items,searchedViews):searchView++%searchViews;
+    if(!useFocus)searchedViews.add(discovery);
     const extra=useFocus?(focus.detection.search_view!=null?`&search=${focus.detection.search_view}`:
-      `&focus=${encodeURIComponent(JSON.stringify(focus.box))}`):`&search=${searchView++%searchViews}`;
+      `&focus=${encodeURIComponent(JSON.stringify(focus.box))}`):`&search=${discovery}`;
     const result=await requestImage(`/api/detect?mode=live&batch=1${extra}`,blob);
     if(session!==liveSession || generation!==tracks.generation) return;
     if(sourceSize($('camera')).some((value,i)=>value!==dimensions[i])){clearTracks();return;}
     latestFrame=result; tracks.update(result,now());
     if(result.search_views)searchViews=result.search_views;
+    if(result.search_regions)searchRegions=result.search_regions;
     updateTimes.push(now()); updateTimes=updateTimes.filter(time=>now()-time<2000);
     $('update-rate').textContent=updateTimes.length>1 ? `${((updateTimes.length-1)*1000/(updateTimes.at(-1)-updateTimes[0])).toFixed(1)} Hz`:'—';
     $('timing').textContent=`${Math.round(result.inference_ms)} ms/frame`;
@@ -145,6 +150,7 @@ function startLive() {
   sourceKind='camera';
   for(const t of tracks.items.values())t.lastSeen=now();
   sourceImage=null; conditionOnly=null; stillView=false; liveScanning=true; liveSession++; updateTimes=[]; searchView=0;liveTurn=0;
+  searchedViews.clear();searchRegions=[];
   $('image-stage').hidden=true; $('camera-panel').hidden=false;
   $('image-title').textContent='Live camera'; $('scan-button').textContent='Pause live scan';
   $('live-dot').classList.add('active'); $('live-status-text').textContent='Live';
@@ -237,6 +243,7 @@ function showCloseup() {
 setInterval(showCloseup, 250);
 function resetCloseup() { closeupState = {history: []}; const box = $('closeup-type'); if (box) box.hidden = true; }
 function clearTracks() {
+  searchedViews.clear();searchRegions=[];searchView=0;liveTurn=0;
   for(const t of tracks.items.values())releaseThumb(t.thumbnail);
   tracks.clear(); cards.clear(); conditionOnly=null; latestFrame=null; resetCloseup();
   $('track-list').replaceChildren(); $('live-overlay').replaceChildren();
@@ -350,6 +357,10 @@ function render() {
   const time=now(); if(liveScanning) tracks.expire(time);
   const items=tracks.visible(time,stillView || !liveScanning);
   const inView=items.filter(t=>t.current);
+  const diagnostics=latestFrame?.diagnostics, stages=$('detection-stages');
+  stages.hidden=!diagnostics;
+  if(diagnostics)stages.textContent=`Detection at ${diagnostics.full_frame_imgsz}px · `+
+    Object.entries(diagnostics.counts).map(([name,count])=>`${name.replaceAll('_',' ')}: ${count}`).join(' · ');
   $('count').textContent=String(inView.length); $('tracked-count').textContent=String(items.length);
   $('register-count').textContent=items.length; $('report-button').disabled=!items.length && !conditionOnly && !batch.size;
   const saveable=conditionOnly?[]:items.filter(t=>t.current || t.seenInLatest), fresh=saveable.filter(t=>!t.batchKey).length;
@@ -552,6 +563,7 @@ function exportScan() {
       return {id:t.id,colour:t.colour,in_view:t.current,bbox:t.box,
       type:t.type,detector_score:t.score,barcode_reads:Object.fromEntries(t.codes),product:trackProduct(t,stillView).product,
       bcrs_mark:t.mark,bottle_shape:t.condition,damage,checks,verdict:itemVerdict(t,checks,damage)};}),
+    ...(latestFrame?.diagnostics?{detection_diagnostics:latestFrame.diagnostics}:{}),
     batch:{summary:batchSummary(),items:[...batch.values()].map(({thumbnail,...record})=>record)}};
   const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),link=element('a');
   link.href=url;link.download=`bcrs-scan-${Date.now()}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
