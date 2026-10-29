@@ -31,11 +31,13 @@ test('loaded can condition model runs per item and reaches cards, batch and expo
  s.run(`tracks.update(${JSON.stringify(frame)},0,true);stillView=true;liveSession=5;conditionAvailable=true;
  conditionClasses=['plastic_bottle','metal_can'];markAvailable=false;let requests=[];
  fetch=async url=>{requests.push(url);return {ok:true,json:async()=>url.startsWith('/api/condition')?
- {model:'router',observations:[{label:'crushed',confidence:.95,container_class:'metal_can',model:'psu-can'}]}:{barcodes:[]}}};`);
+ {model:'router',observations:[{label:'crushed',confidence:.95,probabilities:{intact:.05,crushed:.95},container_class:'metal_can',model:'psu-can'}]}:{barcodes:[]}}};`);
  await s.run('launchDetail(tracks.items.get(2),{width:1000,height:1000},5,true)');
  assert.match(s.run('requests.find(url=>url.startsWith("/api/condition"))'),/metal_can/);
  assert.equal(s.run('cards.get(2).rows[4].name.textContent'),'Can shape');
- assert.equal(s.run('cards.get(2).rows[4].detail.textContent'),'Crushed or flattened. Check by hand');
+ assert.equal(s.run('cards.get(2).rows[4].detail.textContent'),'95% crushed-shape confidence');
+ assert.equal(s.run('cards.get(2).damageValue.textContent'),'95%');
+ assert.match(s.run('cards.get(2).damageNote.textContent'),/not damage severity/);
  assert.equal(s.run('tracks.items.get(1).condition'),null);
  assert.equal(s.run('tracks.items.get(2).condition.model'),'psu-can');
  s.run('addToBatch("test");let exported;URL.createObjectURL=blob=>{exported=blob;return "test";};exportScan();');
@@ -43,6 +45,11 @@ test('loaded can condition model runs per item and reaches cards, batch and expo
  assert.equal(report.items[1].container_shape.label,'crushed');
  assert.equal(report.items[1].bottle_shape,null);
  assert.equal(report.batch.items[1].container_shape.model,'psu-can');
+ assert.equal(report.items[1].crushed_shape_confidence_percent,95);
+ assert.equal(report.items[1].damage,null);
+ assert.equal(report.batch.items[1].crushed_shape_confidence_percent,95);
+ s.run(`stillView=false;liveScanning=true;tracks.items.get(2).lastSeen=4000;`);
+ s.advance(4000);s.run('render()');assert.equal(s.run('cards.get(2).damageBar.hidden'),true);
 });
 test('native crops keep camera pixels and map evidence back to source coordinates',()=>{
  const s=scanner();s.run('const crop=itemCrop({width:3840,height:2160},[.1,.2,.3,.8]);');
@@ -130,12 +137,12 @@ test('captured still retains condition while a superseded live detail finishes, 
  tracks.items.get(1).condition={label:'intact',confidence:.95};tracks.items.get(1).conditionAt=0;liveSession=1;conditionAvailable=true;markAvailable=false;
  let releaseOld;detailRequest=new Promise(resolve=>releaseOld=resolve);
  fetch=async url=>({ok:true,json:async()=>url.startsWith('/api/detect')?{width:1000,height:1000,inference_ms:1,detections:[${JSON.stringify(frame.detections[0])}]}:
- url.startsWith('/api/condition')?{model:'public',observations:[{label:'crushed',confidence:.9}]}:{width:200,height:800,barcodes:[]}});`);
+ url.startsWith('/api/condition')?{model:'public',observations:[{label:'crushed',confidence:.9,probabilities:{intact:.1,crushed:.9}}]}:{width:200,height:800,barcodes:[]}});`);
  const capture=s.run('analyseStill({type:"image/jpeg"},{fresh:false})');
  for(let i=0;i<8;i++)await Promise.resolve();
  assert.equal(s.run('tracks.items.get(1).condition.label'),'intact');assert.equal(s.run('stillView'),true);
  s.run('releaseOld()');await capture;assert.equal(s.run('tracks.items.get(1).condition.label'),'crushed');
- s.advance(10000);s.run('render()');assert.match(s.run('cards.get(1).rows[4].detail.textContent'),/Crushed/);
+ s.advance(10000);s.run('render()');assert.match(s.run('cards.get(1).rows[4].detail.textContent'),/90% crushed-shape confidence/);
 });
 test('clear during still capture cannot repopulate tracks with a delayed detector response',async()=>{
  const s=scanner();await Promise.resolve();s.run(`fetch=async()=>{clearTracks();return {ok:true,json:async()=>(${JSON.stringify(frame)})}};`);

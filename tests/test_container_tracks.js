@@ -136,8 +136,8 @@ test('can shape is assessed only when its model is loaded and evidence matches i
  const ts=new ContainerTracks();ts.update(frame([positions[0]],['metal_can']),0,true);
  const t=ts.items.get(1),options={still:true,conditionClasses:['plastic_bottle','metal_can']};
  assert.equal(trackChecklist(t,0,options)[4].state,'waiting');
- ts.applyDetail(ts.snapshot(t),{condition:{model:'can',observations:[{label:'intact',container_class:'metal_can',confidence:.9}]}},100,true);
- assert.equal(trackChecklist(t,100,options)[4].detail,'Non-crushed');
+ ts.applyDetail(ts.snapshot(t),{condition:{model:'can',observations:[{label:'intact',container_class:'metal_can',confidence:.9,probabilities:{intact:.9,crushed:.1}}]}},100,true);
+ assert.equal(trackChecklist(t,100,options)[4].detail,'10% crushed-shape confidence');
  assert.equal(trackChecklist(t,3101,{...options,still:false})[4].state,'waiting');
  t.type='plastic_bottle';assert.equal(trackChecklist(t,100,options)[4].state,'waiting');
 });

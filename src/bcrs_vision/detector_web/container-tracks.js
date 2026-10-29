@@ -200,10 +200,19 @@ function trackGuidance(t,now,{still=false,frameSize=[0,0],markAvailable=true}={}
   if(t.guidanceCandidate?.code!==code)t.guidanceCandidate={code,since:now};
   return still || now-t.guidanceCandidate.since>=800 ? {code,message} : {code:'checking',message:'Checking…'};
 }
+function trackShapeConfidence(t,now,{still=false,conditionAvailable=true,conditionEnabled=true,conditionClasses=['plastic_bottle']}={}) {
+  const c=t.condition, type=trackProduct(t,still).product?.container_class || t.type;
+  if(!conditionAvailable || !conditionEnabled || !conditionClasses.includes(type) || !t.current || !c ||
+      c.container_class && c.container_class!==type || !still && now-t.conditionAt>=3000)return null;
+  // Always target the crushed class, never the winning-class confidence.
+  const score=c.probabilities?.crushed;
+  return Number.isFinite(score) && score>=0 && score<=1 ? Math.round(score*100) : null;
+}
 function trackChecklist(t,now,{still=false,markAvailable=true,conditionAvailable=true,conditionEnabled=true,conditionClasses=['plastic_bottle']}={}) {
   const read=trackProduct(t,still), type=read.product?.container_class || t.type;
   const condition=t.condition && (!t.condition.container_class || t.condition.container_class===type) && (still || now-t.conditionAt<3000) ? t.condition : null;
   const shapeEnabled=conditionAvailable && conditionEnabled && conditionClasses.includes(type);
+  const shapeScore=trackShapeConfidence(t,now,{still,conditionAvailable,conditionEnabled,conditionClasses});
   const volume=read.product?.volume_ml;
   return [
     {name:'Container',state:t.current?'pass':'waiting',
@@ -219,7 +228,7 @@ function trackChecklist(t,now,{still=false,markAvailable=true,conditionAvailable
       detail:!markAvailable?'Mark check is off':t.mark&&t.mark.confidence>=.75?'Mark seen on this item':t.mark?'Possible mark, checking':'Looking for the mark',
       tech:t.mark?`Mark score ${Math.round(t.mark.confidence*100)}%`:''},
     {name:type==='metal_can'?'Can shape':'Bottle shape',state:!shapeEnabled?'unavailable':condition?.label==='intact'?'pass':condition?.label==='crushed'?'warn':condition?'working':'waiting',
-      detail:!conditionAvailable || !conditionEnabled?'Shape check is off':!shapeEnabled?'Shape model not loaded for this type':condition?(condition.label==='intact'?(type==='metal_can'?'Non-crushed':'Looks intact'):condition.label==='crushed'?'Crushed or flattened. Check by hand':'Unclear'):'Checking the shape',
+      detail:!conditionAvailable || !conditionEnabled?'Shape check is off':!shapeEnabled?'Shape model not loaded for this type':shapeScore!=null?`${shapeScore}% crushed-shape confidence${condition?.label==='unclear'?' · uncertain':''}`:condition?(condition.reason || 'Not enough detail'):'Checking the shape',
       tech:condition && condition.confidence!=null?`Shape score ${Math.round(condition.confidence*100)}% (experimental)`:''}
   ];
 }
@@ -243,4 +252,4 @@ function itemState(checks,damage) {
   if(states.every(state=>state==='pass')) return 'pass';
   return states.includes('working')?'working':'waiting';
 }
-if (typeof module!=="undefined") module.exports={ContainerTracks,trackIoU,trackProduct,trackChecklist,trackDamage,itemState,regionCoverage,sameContainerBox,trackGuidance,nextDiscoveryView};
+if (typeof module!=="undefined") module.exports={ContainerTracks,trackIoU,trackProduct,trackChecklist,trackDamage,trackShapeConfidence,itemState,regionCoverage,sameContainerBox,trackGuidance,nextDiscoveryView};

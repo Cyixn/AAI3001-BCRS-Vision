@@ -231,10 +231,19 @@ separate Portland State can-shape experiment, not a replacement bottle model.
 each detected item's crop only for its supported type. Mixed condition requests
 are routed to the corresponding models with original indexes preserved.
 
-Can cards show **Can shape**: Non-crushed, Crushed or flattened (check by hand),
-or Unclear. Missing can weights leave that check unavailable without preventing
-bottle scanning. Shape confidence is not physical damage %, which remains
-unmeasured. Model/type evidence is recorded in batch and scan exports as
+Bottle and can cards show a **Crushed-shape confidence** meter using the model's
+`probabilities.crushed`, rather than the probability of whichever class won.
+For example, 95% confidence in non-crushed shape becomes a 5% crushed-shape
+score. This is a model score, not a physical damage percentage or a calibrated
+probability of damage in arbitrary webcam scenes. Middle/uncertain scores remain
+visible with an uncertainty note; poor-quality crops, expired live results,
+disabled checks and mismatched container types show no numeric score.
+Internal categorical decisions and verdict thresholds are unchanged.
+
+Missing can weights leave that check unavailable without preventing bottle
+scanning. Batch summaries show the saved per-item score; scan/batch exports add
+`crushed_shape_confidence_percent` separately from the physical `damage` field,
+which is never derived from class confidence. Model/type evidence remains in
 `container_shape`; the legacy `bottle_shape` export field is empty for cans.
 The shared **Check container shape** toggle controls both types. The dedicated
 cropped-bottle photo test still assesses bottles only. Can assessment requires

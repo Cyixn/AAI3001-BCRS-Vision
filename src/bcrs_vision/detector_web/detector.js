@@ -271,9 +271,9 @@ function createCard(t) {
   const verdict=element('p','track-verdict','Not accepted, try again'); verdict.dataset.verdict='try_again';
   const damage=element('div','damage'), damageTop=element('div','damage-top');
   const damageValue=element('strong','damage-value','—'), damageNote=element('small','damage-note','Not measured yet');
-  damageTop.append(element('span','damage-label','Damage'),damageValue,damageNote);
+  damageTop.append(element('span','damage-label','Crushed-shape confidence'),damageValue,damageNote);
   const damageBar=element('div','damage-bar'), damageFill=element('span','damage-fill');
-  damageBar.setAttribute('role','meter');damageBar.setAttribute('aria-label','Damage');
+  damageBar.setAttribute('role','meter');damageBar.setAttribute('aria-label','Crushed-shape confidence');
   damageBar.setAttribute('aria-valuemin','0');damageBar.setAttribute('aria-valuemax','100');
   damageBar.append(damageFill); damage.append(damageTop,damageBar);
   const list=element('div','item-checks'), rows=Array.from({length:5},()=>{
@@ -306,16 +306,15 @@ function updateCard(t,time) {
   c.verdict.dataset.verdict=v.verdict; c.verdict.textContent=`${VERDICT_COPY[v.verdict]}: ${v.reason}`;
   c.title.textContent=` ${verdictTitle(v,type)}`;
   c.summary.dataset.state=state; c.card.dataset.state=state; c.card.dataset.group=groupOf(state);
-  // Can shape scores do not supply a physical damage percentage.
-  const notForCans=!damage && type==='metal_can';
-  c.damage.dataset.level=damage?.level || (notForCans?'na':'none');
-  c.damageBar.hidden=notForCans;
-  c.damageValue.textContent=damage?`${damage.percent}%`:'—';
-  c.damageFill.style.setProperty('--damage',`${damage?damage.percent:0}%`);
-  c.damageNote.textContent=damage?{low:'Light wear',some:'Some damage',heavy:'Heavy damage. Check by hand'}[damage.level]
-    :notForCans?'Damage percentage not measured':!conditionAvailable?'Damage model not loaded':'Not measured yet';
-  c.damageBar.setAttribute('aria-valuenow',String(damage?damage.percent:0));
-  c.damageBar.setAttribute('aria-valuetext',damage?`${damage.percent}%, ${c.damageNote.textContent}`:c.damageNote.textContent);
+  const score=trackShapeConfidence(t,time,{still:stillView,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked});
+  c.damage.dataset.level=score==null?'none':score>=80?'heavy':score<=20?'low':'some';
+  c.damageBar.hidden=score==null;
+  c.damageValue.textContent=score==null?'—':`${score}%`;
+  c.damageFill.style.setProperty('--damage',`${score ?? 0}%`);
+  c.damageNote.textContent=score==null?checks[4].detail:
+    t.condition.label==='unclear'?'Uncertain model score · not damage severity':'Model score · not damage severity';
+  c.damageBar.setAttribute('aria-valuenow',String(score ?? 0));
+  c.damageBar.setAttribute('aria-valuetext',score==null?c.damageNote.textContent:`${score}% confidence in crushed shape; not damage severity`);
   c.foot.textContent=t.detailError?'Couldn’t read this item up close. It will try again.':!t.current?`Out of view, leaving in ${Math.max(0,(tracks.absenceMs-time+t.lastSeen)/1000).toFixed(1)} s`:
     t.cropPixels?(read.product?'Checked up close and found in the product list':'Checked up close'):'Waiting for a close-up look';
   const source=stillView?sourceImage:$('camera');
@@ -467,7 +466,9 @@ function addToBatch(source) {
     const verdict=itemVerdict(t,checks,damage);
     Object.assign(record,{source,colour:t.colour,type,title:verdictTitle(verdict,type),state:itemState(checks,damage),damage,verdict,
       checks:checks.map(({name,state,detail})=>({name,state,detail})),barcode:read.code,product:read.product?.name || null,
-      container_shape:t.condition || null,thumbnail:t.thumbnail || null,saved_at:new Date().toISOString()});
+      container_shape:t.condition || null,
+      crushed_shape_confidence_percent:trackShapeConfidence(t,time,{still:stillView,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked}),
+      thumbnail:t.thumbnail || null,saved_at:new Date().toISOString()});
     if(record.thumbnail)batchThumbs.add(record.thumbnail);
     batch.set(record.key,record);
   }
@@ -507,8 +508,11 @@ function renderBatch() {
     else thumb.innerHTML=`<svg class="batch-glyph" aria-hidden="true"><use href="#${r.type==='metal_can'?'i-can':'i-bottle'}"/></svg>`;
     const text=element('span','batch-text');
     text.append(element('strong','',`#${String(r.number).padStart(2,'0')} ${r.title}`),element('small','',issueText(r)),element('small','batch-source',r.source));
-    const damage=element('span','batch-damage',r.damage?`${r.damage.percent}%`:'—'); damage.dataset.level=r.damage?.level || 'none';
-    damage.setAttribute('aria-label',r.damage?`Damage ${r.damage.percent}%`:r.type==='metal_can'?'Damage not checked on cans':'Damage not measured');
+    const score=r.crushed_shape_confidence_percent;
+    const damage=element('span','batch-damage',score==null?'—':`${score}%`);
+    damage.dataset.level=score==null?'none':score>=80?'heavy':score<=20?'low':'some';
+    damage.append(element('small','batch-score-label','Crushed-shape confidence'));
+    damage.setAttribute('aria-label',score==null?'Shape confidence not available':`Crushed-shape confidence ${score}%; not damage severity`);
     const pill=element('span','track-progress',{pass:'Looks fine',problem:'Needs a look'}[r.state] || 'Checking'); pill.dataset.state=r.state;
     head.append(thumb,text,damage,pill);
     const checks=element('div','item-checks');
@@ -551,7 +555,7 @@ async function testConditionPhoto(blob) {
     const card=element('article','track-card');card.style.setProperty('--track-colour',TRACK_COLOURS[0]);
     card.append(element('h3','','Bottle shape test'));
     const item=result.observations?.[0];
-    card.append(element('p','message',item?`${item.label} · ${Math.round((item.confidence||0)*100)}% model score`:'No result'));
+    card.append(element('p','message',Number.isFinite(item?.probabilities?.crushed)?`Crushed-shape confidence: ${Math.round(item.probabilities.crushed*100)}%`:'Shape confidence not available'));
     card.append(element('p','detail-note',item?.reason || 'Experimental. Container, barcode, volume and mark were not assessed.'));
     $('track-list').replaceChildren(card);say('Shape-only photo test. This does not verify a container or its label.');
   }catch(error){if(session===liveSession)say(error.message);}finally{sourceBusy=false;}
@@ -564,7 +568,9 @@ function exportScan() {
       const type=trackProduct(t,stillView).product?.container_class || t.type;
       return {id:t.id,colour:t.colour,in_view:t.current,bbox:t.box,
       type:t.type,detector_score:t.score,barcode_reads:Object.fromEntries(t.codes),product:trackProduct(t,stillView).product,
-      bcrs_mark:t.mark,container_shape:t.condition,bottle_shape:type==='plastic_bottle'?t.condition:null,damage,checks,verdict:itemVerdict(t,checks,damage)};}),
+      bcrs_mark:t.mark,container_shape:t.condition,bottle_shape:type==='plastic_bottle'?t.condition:null,
+      crushed_shape_confidence_percent:trackShapeConfidence(t,now(),{still:stillView,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked}),
+      damage,checks,verdict:itemVerdict(t,checks,damage)};}),
     ...(latestFrame?.diagnostics?{detection_diagnostics:latestFrame.diagnostics}:{}),
     batch:{summary:batchSummary(),items:[...batch.values()].map(({thumbnail,...record})=>record)}};
   const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),link=element('a');
