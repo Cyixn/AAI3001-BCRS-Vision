@@ -1,4 +1,4 @@
-"""Public-data bottle shape classifier. Experimental, never an eligibility gate."""
+"""Public-data container shape classifier. Experimental, never a damage measure."""
 from __future__ import annotations
 
 import io
@@ -39,11 +39,14 @@ def crop_region(image, region):
 
 
 class ConditionPreview:
-    def __init__(self, weights: Path):
+    def __init__(self, weights: Path, *, container_class: str = "plastic_bottle"):
         import torch
         checkpoint = torch.load(weights, map_location="cpu", weights_only=True)
         if checkpoint.get("classes") != list(CLASSES) or checkpoint.get("public_only") is not True:
-            raise ValueError("Expected a public-only bottle condition checkpoint")
+            raise ValueError("Expected a public-only intact/crushed condition checkpoint")
+        if container_class not in {"plastic_bottle", "metal_can"} or checkpoint.get("container_class", "plastic_bottle") != container_class:
+            raise ValueError("Condition checkpoint does not match the requested container class")
+        self.container_class = container_class
         self.model = condition_model()
         self.model.load_state_dict(checkpoint["state_dict"])
         self.model.eval()
@@ -74,8 +77,8 @@ class ConditionPreview:
             crop = crop_region(image, region)
             item = {"index": index, "region": region, "label": "unclear", "confidence": None}
             observations.append(item)
-            if container_class != "plastic_bottle":
-                item["reason"] = "Only plastic bottles are supported by this experiment"
+            if container_class != getattr(self, "container_class", "plastic_bottle"):
+                item["reason"] = "This container type is not supported by the loaded condition experiment"
             elif min(crop.size) < 48 or max(crop.size) < 96:
                 item["reason"] = "Bottle is too small in this frame"
             else:
@@ -98,5 +101,5 @@ class ConditionPreview:
                     "probabilities": dict(zip(CLASSES, scores)),
                     "reason": "" if scores[winner] >= self.threshold else "Model is uncertain"})
         return {"observations": observations, "model": self.model_name, "experimental": True,
-                "public_only": True, "scope": "plastic_bottle_shape_not_all_damage",
+                "public_only": True, "scope": f"{getattr(self, 'container_class', 'plastic_bottle')}_shape_not_all_damage",
                 "inference_ms": round((time.perf_counter() - started) * 1000, 1)}
