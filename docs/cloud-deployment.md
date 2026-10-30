@@ -82,11 +82,9 @@ on that network can then reach the scanner.
 
 ## Known limits
 
-- The basic CPU hardware has no GPU. The live view sends several requests per frame
-  (detection, barcode, mark, shape), so live scanning may lag on a phone
-  connection; **Capture a still** and **Open photos** are less affected.
-  Latency is to be measured and reduced with exported models; see the
-  [roadmap](roadmap.md) phase 4.
+- The basic CPU hardware has no GPU. With the ONNX models a live frame takes
+  about 0.4 s and a full-photo search about 5 s from Singapore; with PyTorch
+  they took about 2 s and 22 s. A phone on a slow connection adds upload time.
 - Basic CPU Spaces sleep when unused. Open the address a few minutes before a
   demonstration so the first request does not wait for start-up.
 - Uploaded frames are processed in memory and are not written to disk by the

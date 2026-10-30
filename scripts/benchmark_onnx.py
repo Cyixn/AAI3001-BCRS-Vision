@@ -116,7 +116,7 @@ def bench_shape(weights: Path, images, repeats: int, threads: int | None) -> dic
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("images", type=Path, help="Folder of local container photos")
+    parser.add_argument("images", type=Path, help="Folder of local container photos (searched recursively)")
     parser.add_argument("--sizes", type=int, nargs="+", default=[640, 1280])
     parser.add_argument("--repeats", type=int, default=5, help="Timed runs per image after one warm-up")
     parser.add_argument("--confidence", type=float, default=0.10, help="Matches the scanner's detection threshold")
@@ -132,7 +132,9 @@ def main(argv: list[str] | None = None) -> None:
         psutil.Process().cpu_affinity(list(range(args.threads)))
         torch.set_num_threads(args.threads)
     from PIL import Image
-    images = [Image.open(p).convert("RGB") for p in sorted(args.images.iterdir()) if p.suffix.lower() in IMAGE_SUFFIXES]
+    from PIL import ImageOps
+    images = [ImageOps.exif_transpose(Image.open(p)).convert("RGB")
+              for p in sorted(args.images.rglob("*")) if p.suffix.lower() in IMAGE_SUFFIXES]
     if not images:
         raise SystemExit(f"No images found in {args.images}")
     print(f"{len(images)} images, sizes {args.sizes}, {args.repeats} repeats, threads={args.threads or 'all'}")
