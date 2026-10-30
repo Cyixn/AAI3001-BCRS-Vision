@@ -1,4 +1,4 @@
-"""Public-data bottle shape classifier. Experimental, never an eligibility gate."""
+"""Public-data container shape classifier. Experimental, never a damage measure."""
 from __future__ import annotations
 
 import io
@@ -41,12 +41,16 @@ def crop_region(image, region):
 class ConditionPreview:
     session = None  # ONNX Runtime session when loaded with onnx=True
 
-    def __init__(self, weights: Path, onnx: bool = False, threads: int | None = None):
+    def __init__(self, weights: Path, onnx: bool = False, threads: int | None = None,
+                 *, container_class: str = "plastic_bottle"):
         """With ``onnx``, run the exported best.onnx beside ``weights`` in ONNX Runtime."""
         import torch
         checkpoint = torch.load(weights, map_location="cpu", weights_only=True)
         if checkpoint.get("classes") != list(CLASSES) or checkpoint.get("public_only") is not True:
-            raise ValueError("Expected a public-only bottle condition checkpoint")
+            raise ValueError("Expected a public-only intact/crushed condition checkpoint")
+        if container_class not in {"plastic_bottle", "metal_can"} or checkpoint.get("container_class", "plastic_bottle") != container_class:
+            raise ValueError("Condition checkpoint does not match the requested container class")
+        self.container_class = container_class
         self.model = condition_model()
         self.model.load_state_dict(checkpoint["state_dict"])
         self.model.eval()
@@ -80,16 +84,17 @@ class ConditionPreview:
         observations, tensors, indices = [], [], []
         for index, (region, container_class) in enumerate(zip(regions, classes)):
             crop = crop_region(image, region)
-            item = {"index": index, "region": region, "label": "unclear", "confidence": None}
+            item = {"index": index, "region": region, "label": "unclear", "confidence": None,
+                    "container_class": container_class, "model": self.model_name}
             observations.append(item)
-            if container_class != "plastic_bottle":
-                item["reason"] = "Only plastic bottles are supported by this experiment"
+            if container_class != getattr(self, "container_class", "plastic_bottle"):
+                item["reason"] = "This container type is not supported by the loaded condition experiment"
             elif min(crop.size) < 48 or max(crop.size) < 96:
-                item["reason"] = "Bottle is too small in this frame"
+                item["reason"] = "Container is too small in this frame"
             else:
                 gray = cv2.cvtColor(np.asarray(crop), cv2.COLOR_RGB2GRAY)
                 if gray.std() < 8 or cv2.Laplacian(gray, cv2.CV_64F).var() < 8:
-                    item["reason"] = "Bottle detail is too faint or blurred"
+                    item["reason"] = "Container detail is too faint or blurred"
                 else:
                     # Match the upright presentation of the public training
                     # crops without changing shape or choosing the best score.
@@ -109,5 +114,31 @@ class ConditionPreview:
                     "probabilities": dict(zip(CLASSES, scores)),
                     "reason": "" if scores[winner] >= self.threshold else "Model is uncertain"})
         return {"observations": observations, "model": self.model_name, "experimental": True,
-                "public_only": True, "scope": "plastic_bottle_shape_not_all_damage",
+                "public_only": True, "scope": f"{getattr(self, 'container_class', 'plastic_bottle')}_shape_not_all_damage",
                 "inference_ms": round((time.perf_counter() - started) * 1000, 1)}
+
+
+class ConditionModels:
+    """Route mixed batches to class-specific models, preserving item indexes."""
+    def __init__(self, *models: ConditionPreview):
+        self.models = {model.container_class: model for model in models}
+        self.supported_classes = list(self.models)
+
+    def predict(self, image_bytes, regions, classes):
+        if len(regions) != len(classes) or len(regions) > 10:
+            raise ValueError("Pass at most ten matching container regions and classes")
+        started = time.perf_counter()
+        observations = [{"index": i, "region": region, "label": "unclear", "confidence": None,
+                         "container_class": classes[i], "reason": "No condition model loaded for this type"}
+                        for i, region in enumerate(regions)]
+        for category, model in self.models.items():
+            indexes = [i for i, value in enumerate(classes) if value == category]
+            if not indexes:
+                continue
+            result = model.predict(image_bytes, [regions[i] for i in indexes], [category]*len(indexes))
+            for index, observation in zip(indexes, result["observations"]):
+                observations[index] = {**observation, "index": index, "container_class": category,
+                                       "model": result["model"]}
+        return {"observations": observations, "model": "class-specific condition models",
+                "experimental": True, "public_only": True, "scope": "container_shape_not_all_damage",
+                "inference_ms": round((time.perf_counter()-started)*1000, 1)}

@@ -365,7 +365,7 @@ h2 { font-size: 22px; font-weight: 500; letter-spacing: -.02em; line-height: 1.2
 
 /* Damage meter, top of each item card */
 .damage { padding: 2px 14px 12px; }
-.damage-top { display: flex; align-items: baseline; gap: 8px; }
+.damage-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 .damage-label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .damage-note { flex: 1; min-width: 0; font-size: 13px; color: var(--ink-3); }
 .damage-value { order: 3; font-size: 24px; font-weight: 500; letter-spacing: -.02em; line-height: 1.1; }
@@ -461,6 +461,7 @@ h2 { font-size: 22px; font-weight: 500; letter-spacing: -.02em; line-height: 1.2
 .batch-text .batch-source { color: var(--ink-3); }
 .batch-row[data-state="problem"] .batch-text small:not(.batch-source) { color: var(--rose-ink); }
 .batch-damage { min-width: 3.2ch; text-align: right; font-size: 17px; font-weight: 500; }
+.batch-score-label { display: block; max-width: 110px; font-size: 11px; line-height: 1.3; font-weight: 400; }
 .batch-damage[data-level="none"] { color: var(--ink-3); }
 .batch-damage[data-level="some"] { color: var(--butter-ink); }
 .batch-damage[data-level="heavy"] { color: var(--rose-ink); }

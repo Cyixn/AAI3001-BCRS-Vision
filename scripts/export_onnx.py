@@ -37,10 +37,10 @@ def export_yolo(weights: Path) -> Path:
     return Path(model.export(format="onnx", dynamic=True, simplify=True, opset=OPSET, imgsz=imgsz))
 
 
-def export_shape_classifier(weights: Path) -> Path:
+def export_shape_classifier(weights: Path, container_class: str = "plastic_bottle") -> Path:
     import torch
     from bcrs_vision.condition_preview import INPUT_SIZE, ConditionPreview
-    model = ConditionPreview(weights).model
+    model = ConditionPreview(weights, container_class=container_class).model
     target = weights.with_suffix(".onnx")
     torch.onnx.export(model, torch.zeros(1, 3, INPUT_SIZE, INPUT_SIZE), str(target),
                       input_names=["images"], output_names=["logits"],
@@ -53,6 +53,8 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--roles", nargs="+", default=[*YOLO_ROLES, SHAPE_ROLE],
                         choices=[*YOLO_ROLES, SHAPE_ROLE])
+    parser.add_argument("--can-condition-weights", type=Path,
+                        help="Also export this optional local PSU can checkpoint; it is not in the runtime manifest")
     args = parser.parse_args(argv)
     paths = manifest_paths()
     for role in args.roles:
@@ -61,6 +63,9 @@ def main(argv: list[str] | None = None) -> None:
         digest = hashlib.sha256(target.read_bytes()).hexdigest()
         print(f"{role}: {target.relative_to(ROOT).as_posix()} "
               f"({source.stat().st_size / 1e6:.1f} MB -> {target.stat().st_size / 1e6:.1f} MB) sha256={digest}")
+    if args.can_condition_weights:
+        target = export_shape_classifier(args.can_condition_weights, container_class="metal_can")
+        print(f"can_shape_experimental: {target} sha256={hashlib.sha256(target.read_bytes()).hexdigest()}")
 
 
 if __name__ == "__main__":

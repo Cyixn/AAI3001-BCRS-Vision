@@ -997,6 +997,8 @@ def make_handler(
                      "catalog_products": len(product_catalog),
                      "experimental_mark_available": mark_preview is not None,
                      "experimental_condition_available": condition_preview is not None,
+                     "experimental_condition_classes": getattr(condition_preview, "supported_classes",
+                         [getattr(condition_preview, "container_class", "plastic_bottle")] if condition_preview is not None else []),
                      "experimental_closeup_available": closeup_type is not None},
                 )
                 return
@@ -1143,6 +1145,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--condition-weights", type=Path, help="Experimental public-only plastic bottle shape classifier. "
                         "Default: the bottle_shape_experimental model in configs/runtime-models.json")
     parser.add_argument("--closeup-weights", type=Path, help="Experimental bottle/can classifier for containers held close to the camera")
+    parser.add_argument("--can-condition-weights", type=Path,
+                        help="Can-shape checkpoint; auto-loads the local PSU pilot if present")
     parser.add_argument("--onnx", action="store_true",
                         help="Run the container, mark and shape models from the best.onnx files written by "
                         "scripts/export_onnx.py in ONNX Runtime (CPU only)")
@@ -1152,6 +1156,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     weights = args.weights or manifest_weights("container")
     args.mark_weights = args.mark_weights or manifest_weights("bcrs_mark")
     args.condition_weights = args.condition_weights or manifest_weights("bottle_shape_experimental")
+    local_can_weights = REPO_ROOT / "runs/condition/psu-can-mobilenet-v1/best.pt"
+    args.can_condition_weights = args.can_condition_weights or (local_can_weights if local_can_weights.is_file() else None)
     from bcrs_vision.onnx_runtime import cpu_quota, limit_yolo_threads, onnx_weights
     threads = args.threads or cpu_quota()
     if threads:
@@ -1163,6 +1169,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         weights, args.mark_weights = onnx_weights(weights), onnx_weights(args.mark_weights)
     print(f"Container model: {weights}\nMark model: {args.mark_weights}\n"
           f"Shape model: {args.condition_weights}{' (onnx)' if args.onnx else ''}\n"
+          f"Can shape model: {args.can_condition_weights or 'not loaded'}{' (onnx)' if args.onnx and args.can_condition_weights else ''}\n"
           f"CPU threads: {threads or 'library default'}", flush=True)
     detector = UltralyticsDetector(
         weights,
@@ -1183,9 +1190,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         limit_yolo_threads(detector._model, weights, threads)
         if preview is not None:
             limit_yolo_threads(preview.model, args.mark_weights, threads)
-    from bcrs_vision.condition_preview import ConditionPreview
-    condition = ConditionPreview(args.condition_weights, onnx=args.onnx,
-                                 threads=threads) if args.condition_weights else None
+    from bcrs_vision.condition_preview import ConditionPreview, ConditionModels
+    shape_models = [ConditionPreview(args.condition_weights, onnx=args.onnx,
+                                    threads=threads)] if args.condition_weights else []
+    if args.can_condition_weights:
+        shape_models.append(ConditionPreview(args.can_condition_weights, onnx=args.onnx,
+                                             threads=threads, container_class="metal_can"))
+    condition = ConditionModels(*shape_models) if shape_models else None
     from bcrs_vision.closeup_type import CloseupType
     closeup = CloseupType(args.closeup_weights) if args.closeup_weights else None
     handler = make_handler(detector, product_catalog=load_product_catalog(args.product_catalog),

@@ -5,6 +5,7 @@ let cameraStream = null, sourceImage = null, sourceUrl = null;
 let liveScanning = false, stillView = false, liveSession = 0, liveTimer = null;
 let detectorPending = false, detailRequest = null, sourceBusy = false;
 let markAvailable = false, conditionAvailable = false, modelName = 'unknown';
+let conditionClasses = ['plastic_bottle'];
 let updateTimes = [], latestFrame = null, conditionOnly = null;
 let closeupAvailable = false, closeupPending = false, closeupState = {history: []};
 let sourceKind='none', liveSourceKey='', searchView=0, searchViews=48, liveTurn=0, cameraConnecting=false, activeCameraLabel='Camera';
@@ -68,7 +69,7 @@ async function inspectItem(t, source, session, still=false) {
   const blob=await canvasBlob(crop.canvas,.98);
   const calls=[['barcode','/api/barcode']];
   if (markAvailable && (still || !t.mark || now()-t.mark.seenAt>(t.mark.confidence<.75?600:1200))) calls.push(['mark','/api/mark-preview']);
-  if (conditionAvailable && $('condition-test').checked && type==='plastic_bottle' && (still || !t.condition || now()-t.conditionAt>2000)) calls.push(['condition',
+  if (conditionAvailable && $('condition-test').checked && conditionClasses.includes(type) && (still || !t.condition || t.condition.container_class && t.condition.container_class!==type || now()-t.conditionAt>2000)) calls.push(['condition',
     `/api/condition?regions=${encodeURIComponent('[[0,0,1,1]]')}&classes=${encodeURIComponent(JSON.stringify([type]))}`]);
   const results=await Promise.allSettled(calls.map(([,url])=>requestImage(url,blob)));
   if (session!==liveSession) return;
@@ -270,9 +271,9 @@ function createCard(t) {
   const verdict=element('p','track-verdict','Not accepted, try again'); verdict.dataset.verdict='try_again';
   const damage=element('div','damage'), damageTop=element('div','damage-top');
   const damageValue=element('strong','damage-value','—'), damageNote=element('small','damage-note','Not measured yet');
-  damageTop.append(element('span','damage-label','Damage'),damageValue,damageNote);
+  damageTop.append(element('span','damage-label','Crushed-shape confidence'),damageValue,damageNote);
   const damageBar=element('div','damage-bar'), damageFill=element('span','damage-fill');
-  damageBar.setAttribute('role','meter');damageBar.setAttribute('aria-label','Damage');
+  damageBar.setAttribute('role','meter');damageBar.setAttribute('aria-label','Crushed-shape confidence');
   damageBar.setAttribute('aria-valuemin','0');damageBar.setAttribute('aria-valuemax','100');
   damageBar.append(damageFill); damage.append(damageTop,damageBar);
   const list=element('div','item-checks'), rows=Array.from({length:5},()=>{
@@ -292,7 +293,7 @@ function updateCard(t,time) {
   c.card.classList.toggle('absent',!t.current);
   c.title.textContent=` ${typeTitle(type)}`;
   if(t.thumbnail){c.thumb.hidden=false;if(c.thumb.getAttribute('src')!==t.thumbnail)c.thumb.src=t.thumbnail;}
-  const checks=trackChecklist(t,time,{still:stillView,markAvailable,conditionAvailable,conditionEnabled:$('condition-test').checked});
+  const checks=trackChecklist(t,time,{still:stillView,markAvailable,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked});
   checks.forEach((check,i)=>{const row=c.rows[i];row.row.className=`item-check ${check.state}`;
     if(row.icon.dataset.state!==check.state){row.icon.dataset.state=check.state;row.icon.innerHTML=`<svg aria-hidden="true"><use href="#s-${check.state}"/></svg>`;}
     const stateWord={pass:'passed',fail:'failed',warn:'needs a look',working:'checking',unavailable:'not available'}[check.state] || 'waiting';
@@ -305,16 +306,15 @@ function updateCard(t,time) {
   c.verdict.dataset.verdict=v.verdict; c.verdict.textContent=`${VERDICT_COPY[v.verdict]}: ${v.reason}`;
   c.title.textContent=` ${verdictTitle(v,type)}`;
   c.summary.dataset.state=state; c.card.dataset.state=state; c.card.dataset.group=groupOf(state);
-  // The condition model only looks at plastic bottles, so a can without a reading is "not checked", not "not yet".
-  const notForCans=!damage && type==='metal_can';
-  c.damage.dataset.level=damage?.level || (notForCans?'na':'none');
-  c.damageBar.hidden=notForCans;
-  c.damageValue.textContent=damage?`${damage.percent}%`:'—';
-  c.damageFill.style.setProperty('--damage',`${damage?damage.percent:0}%`);
-  c.damageNote.textContent=damage?{low:'Light wear',some:'Some damage',heavy:'Heavy damage. Check by hand'}[damage.level]
-    :notForCans?'Not checked on cans':!conditionAvailable?'Damage model not loaded':'Not measured yet';
-  c.damageBar.setAttribute('aria-valuenow',String(damage?damage.percent:0));
-  c.damageBar.setAttribute('aria-valuetext',damage?`${damage.percent}%, ${c.damageNote.textContent}`:c.damageNote.textContent);
+  const score=trackShapeConfidence(t,time,{still:stillView,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked});
+  c.damage.dataset.level=score==null?'none':score>=80?'heavy':score<=20?'low':'some';
+  c.damageBar.hidden=score==null;
+  c.damageValue.textContent=score==null?'—':`${score}%`;
+  c.damageFill.style.setProperty('--damage',`${score ?? 0}%`);
+  c.damageNote.textContent=score==null?checks[4].detail:
+    t.condition.label==='unclear'?'Uncertain model score · not damage severity':'Model score · not damage severity';
+  c.damageBar.setAttribute('aria-valuenow',String(score ?? 0));
+  c.damageBar.setAttribute('aria-valuetext',score==null?c.damageNote.textContent:`${score}% confidence in crushed shape; not damage severity`);
   c.foot.textContent=t.detailError?'Couldn’t read this item up close. It will try again.':!t.current?`Out of view, leaving in ${Math.max(0,(tracks.absenceMs-time+t.lastSeen)/1000).toFixed(1)} s`:
     t.cropPixels?(read.product?'Checked up close and found in the product list':'Checked up close'):'Waiting for a close-up look';
   const source=stillView?sourceImage:$('camera');
@@ -458,7 +458,7 @@ function addToBatch(source) {
   for(const t of tracks.visible(time,true)) {
     if(!(t.current || t.seenInLatest))continue;
     const read=trackProduct(t,stillView), type=read.product?.container_class || t.type;
-    const checks=trackChecklist(t,time,{still:stillView,markAvailable,conditionAvailable,conditionEnabled:$('condition-test').checked});
+    const checks=trackChecklist(t,time,{still:stillView,markAvailable,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked});
     const damage=trackDamage(t);
     // Adding the same live track again updates its record instead of counting it twice.
     let record=t.batchKey && batch.get(t.batchKey);
@@ -466,6 +466,8 @@ function addToBatch(source) {
     const verdict=itemVerdict(t,checks,damage);
     Object.assign(record,{source,colour:t.colour,type,title:verdictTitle(verdict,type),state:itemState(checks,damage),damage,verdict,
       checks:checks.map(({name,state,detail})=>({name,state,detail})),barcode:read.code,product:read.product?.name || null,
+      container_shape:t.condition || null,
+      crushed_shape_confidence_percent:trackShapeConfidence(t,time,{still:stillView,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked}),
       thumbnail:t.thumbnail || null,saved_at:new Date().toISOString()});
     if(record.thumbnail)batchThumbs.add(record.thumbnail);
     batch.set(record.key,record);
@@ -506,8 +508,11 @@ function renderBatch() {
     else thumb.innerHTML=`<svg class="batch-glyph" aria-hidden="true"><use href="#${r.type==='metal_can'?'i-can':'i-bottle'}"/></svg>`;
     const text=element('span','batch-text');
     text.append(element('strong','',`#${String(r.number).padStart(2,'0')} ${r.title}`),element('small','',issueText(r)),element('small','batch-source',r.source));
-    const damage=element('span','batch-damage',r.damage?`${r.damage.percent}%`:'—'); damage.dataset.level=r.damage?.level || 'none';
-    damage.setAttribute('aria-label',r.damage?`Damage ${r.damage.percent}%`:r.type==='metal_can'?'Damage not checked on cans':'Damage not measured');
+    const score=r.crushed_shape_confidence_percent;
+    const damage=element('span','batch-damage',score==null?'—':`${score}%`);
+    damage.dataset.level=score==null?'none':score>=80?'heavy':score<=20?'low':'some';
+    damage.append(element('small','batch-score-label','Crushed-shape confidence'));
+    damage.setAttribute('aria-label',score==null?'Shape confidence not available':`Crushed-shape confidence ${score}%; not damage severity`);
     const pill=element('span','track-progress',{pass:'Looks fine',problem:'Needs a look'}[r.state] || 'Checking'); pill.dataset.state=r.state;
     head.append(thumb,text,damage,pill);
     const checks=element('div','item-checks');
@@ -550,7 +555,7 @@ async function testConditionPhoto(blob) {
     const card=element('article','track-card');card.style.setProperty('--track-colour',TRACK_COLOURS[0]);
     card.append(element('h3','','Bottle shape test'));
     const item=result.observations?.[0];
-    card.append(element('p','message',item?`${item.label} · ${Math.round((item.confidence||0)*100)}% model score`:'No result'));
+    card.append(element('p','message',Number.isFinite(item?.probabilities?.crushed)?`Crushed-shape confidence: ${Math.round(item.probabilities.crushed*100)}%`:'Shape confidence not available'));
     card.append(element('p','detail-note',item?.reason || 'Experimental. Container, barcode, volume and mark were not assessed.'));
     $('track-list').replaceChildren(card);say('Shape-only photo test. This does not verify a container or its label.');
   }catch(error){if(session===liveSession)say(error.message);}finally{sourceBusy=false;}
@@ -559,10 +564,13 @@ function exportScan() {
   const report={schema_version:3,official_refund_decision:false,created_at:new Date().toISOString(),model:modelName,source_pixels:$('source-resolution').textContent,
     acceptance_verified:false,emptiness_verified:false,condition_experimental:true,condition_photo_test:conditionOnly,
     items:tracks.visible(now(),stillView || !liveScanning).map(t=>{
-      const checks=trackChecklist(t,now(),{still:stillView,markAvailable,conditionAvailable,conditionEnabled:$('condition-test').checked}),damage=trackDamage(t);
+      const checks=trackChecklist(t,now(),{still:stillView,markAvailable,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked}),damage=trackDamage(t);
+      const type=trackProduct(t,stillView).product?.container_class || t.type;
       return {id:t.id,colour:t.colour,in_view:t.current,bbox:t.box,
       type:t.type,detector_score:t.score,barcode_reads:Object.fromEntries(t.codes),product:trackProduct(t,stillView).product,
-      bcrs_mark:t.mark,bottle_shape:t.condition,damage,checks,verdict:itemVerdict(t,checks,damage)};}),
+      bcrs_mark:t.mark,container_shape:t.condition,bottle_shape:type==='plastic_bottle'?t.condition:null,
+      crushed_shape_confidence_percent:trackShapeConfidence(t,now(),{still:stillView,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked}),
+      damage,checks,verdict:itemVerdict(t,checks,damage)};}),
     ...(latestFrame?.diagnostics?{detection_diagnostics:latestFrame.diagnostics}:{}),
     batch:{summary:batchSummary(),items:[...batch.values()].map(({thumbnail,...record})=>record)}};
   const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),link=element('a');
@@ -608,6 +616,8 @@ function tickClock() {
 tickClock();setInterval(tickClock,1000);
 fetch('/api/health').then(response=>response.json()).then(health=>{
   modelName=health.model;markAvailable=Boolean(health.experimental_mark_available);conditionAvailable=Boolean(health.experimental_condition_available);closeupAvailable=Boolean(health.experimental_closeup_available);
+  conditionClasses=health.experimental_condition_classes || (conditionAvailable?['plastic_bottle']:[]);
+  $('condition-note').textContent=conditionClasses.includes('metal_can')?'Bottle and can shape models loaded. Shape is not a damage percentage or an emptiness check.':'Bottle shape only; can shape model not loaded. Shape does not verify all damage or emptiness.';
   if(health.status!=='ready')say('The detection model is offline. Restart the scanner to load it.');
   $('condition-controls').hidden=!conditionAvailable;render();
 }).catch(()=>{say('The local analysis server is unavailable.');});

@@ -5,10 +5,47 @@ from PIL import Image
 import numpy as np
 import torch
 
-from bcrs_vision.condition_preview import ConditionPreview, crop_region, condition_transform
+from bcrs_vision.condition_preview import ConditionPreview, ConditionModels, crop_region, condition_transform
 
 
 class ConditionTests(unittest.TestCase):
+    def test_mixed_batches_route_to_their_own_models_and_keep_indexes(self):
+        calls=[]
+        class Model:
+            def __init__(self,category,label):self.container_class=category;self.label=label
+            def predict(self,image,regions,classes):
+                calls.append((self.container_class,regions,classes))
+                return {'model':self.container_class,'observations':[{'label':self.label,'region':r,'index':i} for i,r in enumerate(regions)]}
+        models=ConditionModels(Model('plastic_bottle','intact'),Model('metal_can','crushed'))
+        regions=[[0,0,.3,1],[.3,0,.6,1],[.6,0,1,1]]
+        result=models.predict(b'pixels',regions,['metal_can','plastic_bottle','unknown'])
+        self.assertEqual([o['label'] for o in result['observations']],['crushed','intact','unclear'])
+        self.assertEqual([o['index'] for o in result['observations']],[0,1,2])
+        self.assertEqual(calls[0],('plastic_bottle',[regions[1]],['plastic_bottle']))
+        self.assertEqual(calls[1],('metal_can',[regions[0]],['metal_can']))
+        with self.assertRaises(ValueError):models.predict(b'',regions,['metal_can'])
+
+    def test_can_model_accepts_cans_and_abstains_for_bottles(self):
+        model=self.model([0,4]);model.container_class='metal_can'
+        result=model.predict(self.image(),[[0,0,1,1],[0,0,1,1]],['metal_can','plastic_bottle'])
+        self.assertEqual([o['label'] for o in result['observations']],['crushed','unclear'])
+        self.assertEqual(result['scope'],'metal_can_shape_not_all_damage')
+
+    def test_onnx_can_uses_exported_logits_temperature_and_same_response_contract(self):
+        model = self.model([9, 0]); model.container_class = 'metal_can'
+        model.temperature = 2
+        class Session:
+            def run(self, outputs, inputs):
+                self.batch_shape = inputs['images'].shape
+                return [np.array([[0., 4.]], dtype=np.float32)]
+        model.session = Session()
+        result = model.predict(self.image(), [[0,0,1,1]], ['metal_can'])
+        item = result['observations'][0]
+        self.assertEqual(model.session.batch_shape, (1,3,192,192))
+        self.assertEqual(item['container_class'], 'metal_can')
+        self.assertEqual(item['label'], 'crushed')
+        self.assertAlmostEqual(item['probabilities']['crushed'], .880797, places=5)
+
     def model(self, logits):
         model = ConditionPreview.__new__(ConditionPreview)
         model.transform = condition_transform()

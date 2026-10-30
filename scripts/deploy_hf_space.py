@@ -18,6 +18,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "configs/runtime-models.json"
 SPACE_FILES = ROOT / "deploy/huggingface"
+CAN_MODEL_PATH = Path("runs/condition/psu-can-mobilenet-v1/best.pt")
 
 
 def verified_models(manifest: Path = MANIFEST, root: Path = ROOT) -> list[Path]:
@@ -41,16 +42,25 @@ def onnx_exports(models: list[Path]) -> list[Path]:
     return exports
 
 
-def stage(target: Path, root: Path = ROOT, onnx: bool = True) -> list[str]:
+def stage(target: Path, root: Path = ROOT, onnx: bool = True,
+          can_condition_weights: Path | None = None) -> list[str]:
     """Copy the Space contents into ``target`` and return their relative paths."""
+    optional_models = []
+    if can_condition_weights is not None:
+        if can_condition_weights.suffix != ".pt" or not can_condition_weights.is_file():
+            raise ValueError("--can-condition-weights must name an existing .pt can checkpoint")
+        optional_models.append((can_condition_weights, CAN_MODEL_PATH))
+        if onnx:
+            optional_models.append((onnx_exports([can_condition_weights])[0], CAN_MODEL_PATH.with_suffix(".onnx")))
     shutil.copy2(SPACE_FILES / "Dockerfile", target / "Dockerfile")
     shutil.copy2(SPACE_FILES / "README.md", target / "README.md")
     shutil.copytree(root / "src/bcrs_vision", target / "src/bcrs_vision",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    models = verified_models(root=root)
+    manifest = root / "configs/runtime-models.json"
+    models = verified_models(manifest=manifest, root=root)
     # The Space runs with --onnx; the .pt files stay for class names and shape-model metadata.
-    for path in [MANIFEST, *models, *(onnx_exports(models) if onnx else [])]:
-        relative = path.relative_to(root)
+    required = [manifest, *models, *(onnx_exports(models) if onnx else [])]
+    for path, relative in [(p, p.relative_to(root)) for p in required] + optional_models:
         (target / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, target / relative)
     return sorted(p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file())
@@ -61,10 +71,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("space_id", help="Space to create or update, for example your-username/bcrs-vision")
     parser.add_argument("--private", action="store_true", help="Create the Space as private (first upload only)")
     parser.add_argument("--dry-run", action="store_true", help="List the staged files without uploading")
+    parser.add_argument("--can-condition-weights", type=Path,
+                        help="Explicitly include a local can checkpoint and its ONNX export; check redistribution permission first")
     args = parser.parse_args(argv)
 
     with tempfile.TemporaryDirectory() as staging:
-        files = stage(Path(staging))
+        files = stage(Path(staging), can_condition_weights=args.can_condition_weights)
         print(f"Staged {len(files)} files for {args.space_id}")
         if args.dry_run:
             print("\n".join(files))

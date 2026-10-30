@@ -575,17 +575,25 @@ class DetectorAppTests(unittest.TestCase):
         from urllib.parse import urlencode
         calls = []
         class Preview:
+            supported_classes = ["plastic_bottle", "metal_can"]
             def predict(self, image, regions, classes):
                 calls.append((image, regions, classes))
                 return {"observations": [{"label": "crushed", "confidence": .9}], "experimental": True}
         server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.detector, condition_preview=Preview()))
         worker = threading.Thread(target=server.serve_forever, daemon=True); worker.start()
         try:
+            with urlopen(f"http://127.0.0.1:{server.server_port}/api/health") as response:
+                self.assertEqual(json.load(response)["experimental_condition_classes"], ["plastic_bottle", "metal_can"])
             query = urlencode({"regions": json.dumps([[.1, .2, .8, .9]]), "classes": json.dumps(["plastic_bottle"])})
             request = Request(f"http://127.0.0.1:{server.server_port}/api/condition?{query}", data=b"test-image", headers={"Content-Type": "image/jpeg"})
             with urlopen(request) as response:
                 self.assertEqual(json.load(response)["observations"][0]["label"], "crushed")
             self.assertEqual(calls, [(b"test-image", [[.1, .2, .8, .9]], ["plastic_bottle"])])
+            query = urlencode({"regions": json.dumps([[0, 0, 1, 1]]), "classes": json.dumps(["metal_can"])})
+            with urlopen(Request(f"http://127.0.0.1:{server.server_port}/api/condition?{query}", data=b"can-image",
+                                 headers={"Content-Type": "image/jpeg"})) as response:
+                self.assertEqual(json.load(response)["observations"][0]["label"], "crushed")
+            self.assertEqual(calls[-1], (b"can-image", [[0, 0, 1, 1]], ["metal_can"]))
         finally:
             server.shutdown(); server.server_close(); worker.join(timeout=2)
         request = Request(self.base + "/api/condition", data=b"test-image", headers={"Content-Type": "image/jpeg"})
@@ -986,6 +994,34 @@ class DetectorAppTests(unittest.TestCase):
 
 
 class DefaultWeightsTest(unittest.TestCase):
+    def test_cloud_startup_routes_both_shape_models_through_onnx_with_thread_limit(self):
+        from unittest.mock import Mock, patch
+        from bcrs_vision.detector_app import main
+        bottle = SimpleNamespace(container_class='plastic_bottle')
+        can = SimpleNamespace(container_class='metal_can')
+        server = Mock(); server.__enter__ = Mock(return_value=server)
+        server.__exit__ = Mock(return_value=False)
+        server.serve_forever.side_effect = KeyboardInterrupt
+        server.server_port = 7860
+        with patch('bcrs_vision.detector_app.UltralyticsDetector'), \
+             patch('bcrs_vision.detector_app.MarkPreview'), \
+             patch('bcrs_vision.condition_preview.ConditionPreview', side_effect=[bottle,can]) as shape, \
+             patch('bcrs_vision.onnx_runtime.onnx_weights', side_effect=lambda p:p.with_suffix('.onnx')), \
+             patch('bcrs_vision.onnx_runtime.limit_yolo_threads') as limit, \
+             patch('torch.set_num_threads'), \
+             patch('bcrs_vision.detector_app.make_handler') as handler, \
+             patch('bcrs_vision.detector_app.ThreadingHTTPServer', return_value=server) as http:
+            self.assertEqual(main(['--device','cpu','--onnx','--threads','2',
+                                   '--host','0.0.0.0','--port','7860',
+                                   '--can-condition-weights','custom-can.pt']),0)
+        self.assertEqual(shape.call_args_list[0].kwargs, {'onnx':True,'threads':2})
+        self.assertEqual(shape.call_args_list[1].kwargs,
+                         {'onnx':True,'threads':2,'container_class':'metal_can'})
+        self.assertEqual(handler.call_args.kwargs['condition_preview'].supported_classes,
+                         ['plastic_bottle','metal_can'])
+        self.assertEqual(limit.call_count,2)
+        self.assertEqual(http.call_args.args[0],('0.0.0.0',7860))
+
     def test_default_weights_come_from_the_runtime_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

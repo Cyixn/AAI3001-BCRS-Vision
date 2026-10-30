@@ -66,6 +66,35 @@ the server is ready when it prints `Detector app: http://0.0.0.0:7860`.
 Running the script again replaces the uploaded app files with the current
 branch's copies and triggers a rebuild.
 
+## Optional Portland State can confidence model
+
+The merged scanner supports both bottle and can shape models in PyTorch and
+ONNX Runtime. The can checkpoint remains a local, ignored experiment artifact;
+merging or cloning the code does not install it on the Space. By default the
+deployment script stages only manifest models and the phone UI reports can
+shape as unavailable. It never substitutes the bottle model for cans.
+
+To prepare the optional can model locally:
+
+```powershell
+python scripts/export_onnx.py --can-condition-weights runs/condition/psu-can-mobilenet-v1/best.pt
+python scripts/deploy_hf_space.py <hf-username>/bcrs-vision --dry-run --can-condition-weights runs/condition/psu-can-mobilenet-v1/best.pt
+```
+
+The explicit flag stages both the can checkpoint and its adjacent ONNX export
+at `runs/condition/psu-can-mobilenet-v1/best.*`, where the server auto-loads it.
+An alternate source checkpoint path is also supported. Missing ONNX exports
+fail staging with a useful error. The existing thread limits apply to both
+shape models. `/api/health` then advertises `metal_can` alongside
+`plastic_bottle`; the same phone UI displays crushed-shape confidence.
+
+Source-data and trained-weight redistribution permission has not been cleared
+for this experiment; see [the experiment record](experiments/psu-can-condition.md).
+Confirm permission before running an upload that includes these artifacts.
+After that, the upload uses the same command without `--dry-run`. No dataset
+images are staged. Scores remain experimental model confidence, not physical
+damage severity or validated phone-camera accuracy.
+
 ## Run the container settings locally
 
 `--host` defaults to `127.0.0.1`, so the local console is unchanged. The Space
