@@ -116,3 +116,18 @@ internal intact/crushed/unclear decision remains for checklist/verdict rules.
 The result is experimental, not a damage percentage or an official acceptance
 decision. A next useful assessment is a reviewed set from a different public
 source and real camera views. No such evaluation has been completed.
+
+The cloud integration supports this separate can model with `--onnx` and the
+same CPU thread quota as the bottle model. Export and deployment staging accept
+an explicit `--can-condition-weights` path; see [cloud deployment](../cloud-deployment.md).
+The checkpoint is excluded from default cloud uploads. A code merge does not
+enable it on an already running phone scanner; that requires including the
+artifacts and redeploying after redistribution permission is confirmed.
+
+Cloud compatibility checks on 2026-10-30: 110 JavaScript tests and 92 Python
+tests passed. Both shape models were exported locally with ONNX opset 17.
+Actual ONNX Runtime HTTP requests advertised both condition classes and routed
+mixed can/bottle regions correctly. On the two integration examples above,
+the largest absolute PyTorch/ONNX probability difference was below 0.000001
+and the labels agreed. This checks implementation agreement, not new model
+accuracy, phone camera performance, or a deployed Space.
