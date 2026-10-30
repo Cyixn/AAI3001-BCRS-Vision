@@ -109,6 +109,14 @@ test('brief missed fast frames hold the last measured outline for at most 500 ms
  ts.update(frame([]),100);assert.equal(ts.visible(100)[0].current,true);
  assert.equal(ts.visible(501)[0].current,false);assert.equal(ts.items.get(1).hits,1);
 });
+test('slow hosted replies keep a held item in view between replies, within half the expiry',()=>{
+ const ts=new ContainerTracks();
+ for(let now=0;now<=4000;now+=800)ts.update(frame([positions[0]]),now);
+ assert.equal(ts.currentMs,1200);
+ assert.equal(ts.visible(4900)[0].current,true);assert.equal(ts.visible(5300)[0].current,false);
+ for(let now=5000;now<=20000;now+=2500)ts.update(frame([positions[0]]),now);
+ assert.equal(ts.currentMs,1500);
+});
 
 test('barcode-only refresh keeps the recent mark geometry but movement and expiry remove it',()=>{
  const ts=new ContainerTracks();ts.update(frame([positions[0]]),0,true);const t=ts.items.get(1);
