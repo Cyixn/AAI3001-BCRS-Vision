@@ -13,14 +13,34 @@ The local console remains the offline fallback for the live demonstration.
 
 | File | Purpose |
 | --- | --- |
-| `deploy/huggingface/Dockerfile` | CPU-only image: Python 3.11, CPU PyTorch, pinned Ultralytics and zxing-cpp |
+| `deploy/huggingface/Dockerfile` | CPU-only image: Python 3.11, CPU PyTorch, pinned Ultralytics, ONNX Runtime and zxing-cpp |
 | `deploy/huggingface/README.md` | Space card; its front matter tells Hugging Face to build the Dockerfile and serve port 7860 |
-| `scripts/deploy_hf_space.py` | Stages the app, the runtime models and the two files above, then uploads them |
+| `scripts/export_onnx.py` | Exports the container, mark and shape models to `best.onnx` beside each `best.pt` |
+| `scripts/deploy_hf_space.py` | Stages the app, the runtime models, their ONNX exports and the two files above, then uploads them |
 
 The Space contains only `src/bcrs_vision/`, `configs/runtime-models.json`, the
-models listed in that manifest, and the two deployment files. Each model is
-checked against its recorded SHA-256 before upload. Datasets, tests, docs and
-other training runs are never uploaded.
+models listed in that manifest, their ONNX exports, and the two deployment
+files. Each manifest model is checked against its recorded SHA-256 before
+upload. Datasets, tests, docs and other training runs are never uploaded.
+
+## Optimised models
+
+The Space runs the scanner with `--onnx`, which loads the `best.onnx` files in
+ONNX Runtime instead of the PyTorch checkpoints. The `.pt` files are still
+uploaded because the shape classifier reads its threshold and temperature from
+its checkpoint. ONNX files are gitignored, so export them after each checkout
+or model change, before deploying:
+
+```powershell
+python scripts/export_onnx.py
+```
+
+Both ONNX Runtime and PyTorch default to one thread per host core. A Space
+container sees the host's cores but may use only its CPU quota, and the
+oversubscription made ONNX several times slower than PyTorch in a 2-core test.
+The server therefore reads the cgroup quota (`/sys/fs/cgroup/cpu.max`) and
+uses that many threads; `--threads N` overrides it. Measurements are in
+[the ONNX benchmark](experiments/onnx-export-benchmark.md).
 
 ## Deploy or update
 
@@ -29,6 +49,7 @@ From the repository root, with the environment from the README installed:
 ```powershell
 python -m pip install huggingface_hub
 hf auth login
+python scripts/export_onnx.py
 python scripts/deploy_hf_space.py <hf-username>/bcrs-vision --dry-run
 python scripts/deploy_hf_space.py <hf-username>/bcrs-vision
 ```
@@ -51,8 +72,10 @@ branch's copies and triggers a rebuild.
 starts the server with:
 
 ```powershell
-python -m bcrs_vision.detector_app --device cpu --host 0.0.0.0 --port 7860
+python -m bcrs_vision.detector_app --device cpu --onnx --host 0.0.0.0 --port 7860
 ```
+
+Add `--threads 2` locally to approximate the Space's CPU allowance.
 
 Use `--host 0.0.0.0` on a laptop only on a trusted network, because any device
 on that network can then reach the scanner.

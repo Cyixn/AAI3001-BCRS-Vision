@@ -39,7 +39,10 @@ def crop_region(image, region):
 
 
 class ConditionPreview:
-    def __init__(self, weights: Path):
+    session = None  # ONNX Runtime session when loaded with onnx=True
+
+    def __init__(self, weights: Path, onnx: bool = False, threads: int | None = None):
+        """With ``onnx``, run the exported best.onnx beside ``weights`` in ONNX Runtime."""
         import torch
         checkpoint = torch.load(weights, map_location="cpu", weights_only=True)
         if checkpoint.get("classes") != list(CLASSES) or checkpoint.get("public_only") is not True:
@@ -47,6 +50,11 @@ class ConditionPreview:
         self.model = condition_model()
         self.model.load_state_dict(checkpoint["state_dict"])
         self.model.eval()
+        if onnx:
+            import onnxruntime
+            from bcrs_vision.onnx_runtime import onnx_weights, session_options
+            self.session = onnxruntime.InferenceSession(
+                str(onnx_weights(weights)), session_options(threads), providers=["CPUExecutionProvider"])
         self.transform = condition_transform()
         self.threshold = float(checkpoint.get("threshold", .8))
         self.temperature = float(checkpoint.get("temperature", 1))
@@ -90,7 +98,10 @@ class ConditionPreview:
                     indices.append(index)
         if tensors:
             with self.lock, torch.inference_mode():
-                probabilities = (self.model(torch.stack(tensors)) / self.temperature).softmax(1).tolist()
+                batch = torch.stack(tensors)
+                logits = (torch.from_numpy(self.session.run(None, {"images": batch.numpy()})[0])
+                          if self.session is not None else self.model(batch))
+                probabilities = (logits / self.temperature).softmax(1).tolist()
             for index, scores in zip(indices, probabilities):
                 winner = max(range(len(scores)), key=scores.__getitem__)
                 observations[index].update({"label": CLASSES[winner] if scores[winner] >= self.threshold else "unclear",

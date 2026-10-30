@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from deploy_hf_space import stage, verified_models  # noqa: E402
+from deploy_hf_space import onnx_exports, stage, verified_models  # noqa: E402
 
 
 class VerifiedModelsTest(unittest.TestCase):
@@ -31,10 +31,24 @@ class VerifiedModelsTest(unittest.TestCase):
                 verified_models(manifest, root)
 
 
+class OnnxExportsTest(unittest.TestCase):
+    def test_exports_sit_beside_pytorch_checkpoints_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("model.pt", "model.onnx", "face.onnx"):
+                (root / name).write_bytes(b"x")
+            self.assertEqual(onnx_exports([root / "model.pt", root / "face.onnx"]), [root / "model.onnx"])
+
+    def test_missing_export_names_the_export_script(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(FileNotFoundError, "export_onnx.py"):
+                onnx_exports([Path(folder) / "model.pt"])
+
+
 class StageTest(unittest.TestCase):
     def test_space_contains_app_models_and_docker_files_only(self):
         with tempfile.TemporaryDirectory() as folder:
-            files = stage(Path(folder))
+            files = stage(Path(folder), onnx=False)
         self.assertIn("Dockerfile", files)
         self.assertIn("README.md", files)
         self.assertIn("configs/runtime-models.json", files)

@@ -20,9 +20,10 @@ WORKDIR /home/user/app
 # CPU-only PyTorch keeps the image far smaller than the default CUDA wheels.
 RUN pip install --no-cache-dir --user "torch" "torchvision>=0.24,<0.30" \
         --index-url https://download.pytorch.org/whl/cpu \
-    && pip install --no-cache-dir --user "ultralytics==8.4.160" "zxing-cpp==3.1.1"
+    && pip install --no-cache-dir --user "ultralytics==8.4.160" "zxing-cpp==3.1.1" "onnx==1.23.2" "onnxruntime==1.31.1"
 
 COPY --chown=user . .
 
 EXPOSE 7860
-CMD ["python", "-m", "bcrs_vision.detector_app", "--device", "cpu", "--host", "0.0.0.0", "--port", "7860"]
+# --onnx runs the best.onnx exports (scripts/export_onnx.py); threads follow the Space's CPU quota.
+CMD ["python", "-m", "bcrs_vision.detector_app", "--device", "cpu", "--onnx", "--host", "0.0.0.0", "--port", "7860"]

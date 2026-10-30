@@ -32,13 +32,24 @@ def verified_models(manifest: Path = MANIFEST, root: Path = ROOT) -> list[Path]:
     return paths
 
 
-def stage(target: Path, root: Path = ROOT) -> list[str]:
+def onnx_exports(models: list[Path]) -> list[Path]:
+    """The best.onnx exported beside each PyTorch checkpoint by scripts/export_onnx.py."""
+    exports = [path.with_suffix(".onnx") for path in models if path.suffix == ".pt"]
+    missing = [path for path in exports if not path.is_file()]
+    if missing:
+        raise FileNotFoundError(f"ONNX export missing: {missing[0]}; run python scripts/export_onnx.py first")
+    return exports
+
+
+def stage(target: Path, root: Path = ROOT, onnx: bool = True) -> list[str]:
     """Copy the Space contents into ``target`` and return their relative paths."""
     shutil.copy2(SPACE_FILES / "Dockerfile", target / "Dockerfile")
     shutil.copy2(SPACE_FILES / "README.md", target / "README.md")
     shutil.copytree(root / "src/bcrs_vision", target / "src/bcrs_vision",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    for path in [MANIFEST, *verified_models(root=root)]:
+    models = verified_models(root=root)
+    # The Space runs with --onnx; the .pt files stay for class names and shape-model metadata.
+    for path in [MANIFEST, *models, *(onnx_exports(models) if onnx else [])]:
         relative = path.relative_to(root)
         (target / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, target / relative)

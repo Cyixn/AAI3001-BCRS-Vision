@@ -1143,12 +1143,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--condition-weights", type=Path, help="Experimental public-only plastic bottle shape classifier. "
                         "Default: the bottle_shape_experimental model in configs/runtime-models.json")
     parser.add_argument("--closeup-weights", type=Path, help="Experimental bottle/can classifier for containers held close to the camera")
+    parser.add_argument("--onnx", action="store_true",
+                        help="Run the container, mark and shape models from the best.onnx files written by "
+                        "scripts/export_onnx.py in ONNX Runtime (CPU only)")
+    parser.add_argument("--threads", type=int,
+                        help="CPU inference threads; default: the container's CPU quota when limited, else library defaults")
     args = parser.parse_args(argv)
     weights = args.weights or manifest_weights("container")
     args.mark_weights = args.mark_weights or manifest_weights("bcrs_mark")
     args.condition_weights = args.condition_weights or manifest_weights("bottle_shape_experimental")
+    from bcrs_vision.onnx_runtime import cpu_quota, limit_yolo_threads, onnx_weights
+    threads = args.threads or cpu_quota()
+    if threads:
+        import torch
+        torch.set_num_threads(threads)
+    if args.onnx:
+        if args.device != "cpu":
+            parser.error("--onnx runs on the CPU; pass --device cpu")
+        weights, args.mark_weights = onnx_weights(weights), onnx_weights(args.mark_weights)
     print(f"Container model: {weights}\nMark model: {args.mark_weights}\n"
-          f"Shape model: {args.condition_weights}", flush=True)
+          f"Shape model: {args.condition_weights}{' (onnx)' if args.onnx else ''}\n"
+          f"CPU threads: {threads or 'library default'}", flush=True)
     detector = UltralyticsDetector(
         weights,
         device=args.device,
@@ -1164,8 +1179,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         # local Metal backend. Share the execution lock on this device; CPU
         # image analysis and independent barcode requests remain parallel.
         preview.lock = detector._lock
+    if args.onnx and threads:
+        limit_yolo_threads(detector._model, weights, threads)
+        if preview is not None:
+            limit_yolo_threads(preview.model, args.mark_weights, threads)
     from bcrs_vision.condition_preview import ConditionPreview
-    condition = ConditionPreview(args.condition_weights) if args.condition_weights else None
+    condition = ConditionPreview(args.condition_weights, onnx=args.onnx,
+                                 threads=threads) if args.condition_weights else None
     from bcrs_vision.closeup_type import CloseupType
     closeup = CloseupType(args.closeup_weights) if args.closeup_weights else None
     handler = make_handler(detector, product_catalog=load_product_catalog(args.product_catalog),
