@@ -145,7 +145,56 @@ test('can shape is assessed only when its model is loaded and evidence matches i
  const t=ts.items.get(1),options={still:true,conditionClasses:['plastic_bottle','metal_can']};
  assert.equal(trackChecklist(t,0,options)[4].state,'waiting');
  ts.applyDetail(ts.snapshot(t),{condition:{model:'can',observations:[{label:'intact',container_class:'metal_can',confidence:.9,probabilities:{intact:.9,crushed:.1}}]}},100,true);
- assert.equal(trackChecklist(t,100,options)[4].detail,'10% crushed-shape confidence');
+ assert.equal(trackChecklist(t,100,options)[4].detail,'Looks intact');
  assert.equal(trackChecklist(t,3101,{...options,still:false})[4].state,'waiting');
  t.type='plastic_bottle';assert.equal(trackChecklist(t,100,options)[4].state,'waiting');
+});
+
+// Leave the frame, expire, come back somewhere else: confirm a barcode in two live reads.
+const confirmRead=(ts,t,value,at)=>{ts.applyDetail(ts.snapshot(t),decoded(value,t.box),at);ts.applyDetail(ts.snapshot(t),decoded(value,t.box),at+10);};
+const leaveAndReturn=(ts,value,away)=>{
+ ts.update(frame([positions[0]]),0);ts.update(frame([positions[0]]),50);const old=ts.items.get(1);
+ confirmRead(ts,old,value,60);old.batchKey='b1';
+ ts.update(frame([]),100+away);ts.expire(100+away);
+ ts.update(frame([positions[4]]),200+away);ts.update(frame([positions[4]]),250+away);
+ return [old,[...ts.items.values()][0]];
+};
+test('a container that returns with the same confirmed barcode gets its old ID, colour and batch record back',()=>{
+ const ts=new ContainerTracks(),[old,back]=leaveAndReturn(ts,'same',5000);
+ assert.notEqual(back.id,old.id);
+ confirmRead(ts,back,'same',5300);
+ assert.equal(back.id,1);assert.equal(back.colour,old.colour);assert.equal(back.batchKey,'b1');
+ assert.deepEqual([...ts.items.keys()],[1]);assert.equal(back.codes.get('EAN_13: same'),4);
+});
+test('a returning container with a different barcode stays a new item',()=>{
+ const ts=new ContainerTracks(),[old,back]=leaveAndReturn(ts,'first',5000);
+ confirmRead(ts,back,'second',5300);
+ assert.notEqual(back.id,old.id);assert.equal(back.batchKey,undefined);
+});
+test('an expired item is forgotten after 30 seconds and on reset',()=>{
+ const late=new ContainerTracks(),[,back]=leaveAndReturn(late,'same',31000);
+ late.expire(31300);confirmRead(late,back,'same',31300);assert.notEqual(back.id,1);
+ const reset=new ContainerTracks(),[,again]=leaveAndReturn(reset,'same',5000);
+ reset.clear();reset.update(frame([positions[4]]),5300);reset.update(frame([positions[4]]),5350);
+ const fresh=[...reset.items.values()][0];confirmRead(reset,fresh,'same',5400);assert.notEqual(fresh.id,1);
+});
+test('an identical product already in view does not take over an item that left',()=>{
+ const ts=new ContainerTracks();
+ ts.update(frame([positions[0],positions[4]]),0);ts.update(frame([positions[0],positions[4]]),50);
+ const [left,stayed]=[ts.items.get(1),ts.items.get(2)];
+ confirmRead(ts,left,'twin',60);
+ ts.update(frame([positions[4]]),1000);ts.update(frame([positions[4]]),3500);ts.expire(3500);
+ assert.equal(ts.items.has(1),false);
+ confirmRead(ts,stayed,'twin',3600);assert.equal(stayed.id,2);
+});
+
+const {nextRecoveryItem}=require('../src/bcrs_vision/detector_web/container-tracks.js');
+test('recovery picks the most recently missing item, then the least recently focused small or rotated one',()=>{
+ const item=(id,extra)=>({id,current:false,score:.9,detection:{},lastSeen:0,...extra});
+ const longGone=item(1,{lastSeen:100}),justGone=item(2,{lastSeen:2900});
+ const small=item(3,{current:true,score:.5,lastSeen:3000,focusAt:500}),rotated=item(4,{current:true,detection:{focused_view:true},lastSeen:3000,focusAt:200});
+ const confident=item(5,{current:true,lastSeen:3000});
+ assert.equal(nextRecoveryItem([longGone,justGone,small,rotated,confident],3000).id,2);
+ assert.equal(nextRecoveryItem([small,rotated,confident],3000).id,4);
+ assert.equal(nextRecoveryItem([{...justGone,focusAt:2800},confident],3000),undefined);
 });

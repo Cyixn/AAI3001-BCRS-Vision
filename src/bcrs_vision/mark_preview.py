@@ -40,7 +40,7 @@ def unrotate_box(box: list[float], angle: int, width: int, height: int) -> list[
 
 class MarkPreview:
     def __init__(self, weights: Path, confidence: float = 0.25, input_size: int = 960,
-                 rotated_fallback: bool = False, device: str = "cpu"):
+                 rotated_fallback: bool = False, split_fallback: bool = False, device: str = "cpu"):
         if not weights.is_file():
             raise FileNotFoundError(weights)
         if not 0 < confidence <= 1:
@@ -51,6 +51,7 @@ class MarkPreview:
         self.confidence = confidence
         self.input_size = input_size
         self.rotated_fallback = rotated_fallback
+        self.split_fallback = split_fallback
         self.device = device
         self.name = weights.name
         self.lock = threading.Lock()
@@ -72,10 +73,12 @@ class MarkPreview:
             marks = [{"bbox_xyxy": [round(float(x), 1) for x in box.xyxy[0].tolist()],
                       "confidence": round(float(box.conf.item()), 4)}
                      for box in result.boxes]
+            retried = False
             if self.rotated_fallback and max((m['confidence'] for m in marks), default=0) < .75:
+                retried = True
                 for angle in (90, 270):
                     rotated = self.model.predict(
-                        image.rotate(angle, expand=True), imgsz=960,
+                        image.rotate(angle, expand=True), imgsz=self.input_size,
                         conf=max(self.confidence, 0.4), device=self.device, verbose=False,
                     )[0]
                     for box in rotated.boxes:
@@ -84,8 +87,24 @@ class MarkPreview:
                         )
                         marks.append({"bbox_xyxy": [round(x, 1) for x in mapped],
                                       "confidence": round(float(box.conf.item()), 4)})
+            if self.split_fallback and max((m['confidence'] for m in marks), default=0) < .75:
+                # A distant mark covers few pixels. Each overlapping half of the
+                # crop reaches the model about 1.7x larger.
+                retried = True
+                tall = height >= width
+                side = height if tall else width
+                for start, end in ((0, round(.6 * side)), (round(.4 * side), side)):
+                    region = (0, start, width, end) if tall else (start, 0, end, height)
+                    half = self.model.predict(image.crop(region), imgsz=self.input_size, conf=self.confidence,
+                                              device=self.device, verbose=False)[0]
+                    for box in half.boxes:
+                        x1, y1, x2, y2 = [float(x) for x in box.xyxy[0].tolist()]
+                        mapped = [x1 + region[0], y1 + region[1], x2 + region[0], y2 + region[1]]
+                        marks.append({"bbox_xyxy": [round(x, 1) for x in mapped],
+                                      "confidence": round(float(box.conf.item()), 4)})
+            if retried:
                 marks.sort(key=lambda item: item["confidence"], reverse=True)
-                # Keep the best observation of a logo after orientation retries.
+                # Keep the best observation of a logo after the retries.
                 kept = []
                 for mark in marks:
                     a = mark['bbox_xyxy']

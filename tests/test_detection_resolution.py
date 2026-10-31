@@ -42,6 +42,8 @@ class ResolutionComparisonTest(unittest.TestCase):
                 self.assertEqual(run['summary']['recall'],1)
                 self.assertEqual(run['summary']['extra'],0)
                 self.assertEqual(run['rows'][0]['stage_matches']['full_frame']['correct'],1)
+                self.assertEqual(run['rows'][0]['missed'],0)
+                self.assertEqual(run['rows'][0]['stage_matches']['full_frame']['missed'],0)
             self.assertEqual([size for size,_ in calls],[960]*3+[1280]*3)
             self.assertTrue(all(options=={'bulk':True,'fast':True,'search':0} for _,options in calls))
             report=compare(images,Path('unused.pt'),sizes=[960],repeats=1)

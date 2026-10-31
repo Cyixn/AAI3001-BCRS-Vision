@@ -37,7 +37,11 @@ boxes. It is an interface test, not a model validation run.
   image; its matching colour, thumbnail, type, score and five checks are in the
   register beside the feed. Compact displays stack the register below it.
 - Live tracks need two associated detections. A track leaving view becomes dim
-  and is removed after three seconds. IDs are never reused in the page session.
+  and is removed after three seconds. IDs are never reused in the page session,
+  except that a removed item with a confirmed barcode is remembered for 30
+  seconds: if a container that appeared after it left confirms the same barcode,
+  it takes back the old ID, colour, barcode evidence and batch record. Two
+  identical products swapped within that window are therefore treated as one.
   **Clear items** discards all current evidence. A fresh image or camera
   connection also starts fresh tracks.
 - **Capture a still** pauses scanning, captures the available native camera
@@ -57,7 +61,9 @@ boxes. It is an interface test, not a model validation run.
 - **Damage** at the top of each card shows the condition model's
   `damage_percent` (0–100) or `damage` (0–1) when present. Under 15% is light
   wear, 15–39% some damage, 40% or more heavy damage, which marks the item as
-  needing a look. The crushed/intact probability is never shown as damage.
+  needing a look. Without a measured figure, the same slot shows the
+  crushed-shape confidence (below) in neutral colours. The crushed/intact
+  probability is never shown or exported as damage.
 - **Export scan** downloads a version-2 JSON report with separate per-item
   barcode reads, product records, mark and shape observations, damage and
   checklist states, plus a `batch` block (summary and saved items). The report
@@ -70,15 +76,67 @@ need two independent reads; a still needs one. Volume is checked only when the
 actual decoded code matches the local catalogue and its recorded volume is
 150–3000 ml. Finding a barcode-shaped region does not tick either row.
 A mark score of at least 0.75 ticks the mark observation; lower candidates
-remain pending. Bottle shape is explicitly experimental and only runs for a
-trusted plastic-bottle class. It does not assess cans, holes or hidden liquid.
+remain pending. The shape check is explicitly experimental and only runs for a
+trusted class whose model is loaded (plastic bottles, and cans when the can
+model is present). It reads "Looks intact" or "Crushed or flattened. Check by
+hand"; only uncertain results show the score. It does not assess holes or
+hidden liquid.
 
 ## Processing and evidence isolation
 
 ### Detection resolution and diagnostics
 
-Bulk full-frame inference defaults to 1280 pixels, selected after the user's
-live comparison showed improved detection. Enable diagnostics with:
+Bulk full-frame inference defaults to 960 pixels (October 2026). On the
+16-image labelled validation split of `container-drive-v2-negatives`, with the
+deployed `drive-v2-negatives-seed3002` checkpoint on CPU (3 repeats, IoU >= 0.5):
+
+| Mode | Size | Correct | Missed | Extra | Exact images | Median ms |
+|---|---|---|---|---|---|---|
+| still | 960 | 15/16 | 1 | 12 | 4 | 2070 |
+| still | 1280 | 12/16 | 4 | 17 | 1 | 2107 |
+| live-step | 960 | 15/16 | 1 | 3 | 13 | 117 |
+| live-step | 1280 | 10/16 | 6 | 8 | 6 | 139 |
+
+The checkpoint was trained at 640, and the 960 full-frame stage alone matched
+all 16 items (2 extras) against 14 at 1280 (11 extras). The one 960 miss in this
+table was a bottle-versus-can class swap at merging, fixed below. Each validation image holds one
+item, so crowded scenes are untested; the test split was not used. The earlier
+1280 default came from a user-observed live comparison, not a measurement.
+
+All 12 still-mode extras above came from cropped searches: weaker boxes
+wrapping a found item plus background (5), a bottle's base seen by a crop that
+cuts it and boxed as a separate item, often as a can (4), a cap (1), a weak
+background box (1) and the class swap (1). Three merge/crop rules now address
+the enclosing boxes, the cut bases and the swap:
+
+- Bulk merging drops a weaker box that contains at least 80% of a stronger one
+  and is clearly wider across the narrow side. It previously also required 3x
+  the area and aligned centres; crop views wrap items off-centre at 1.3-1.8x.
+- In the full still sweep, a discovery-crop box within 3% of the crop side of
+  an interior cut edge is treated as cut off (previously 4 px). Overlapping views
+  and the whole-image turns see that item whole. Live requests run one view, so
+  they keep 4 px: that view may be the only one holding a sideways bottle's length.
+- When a longer box replaces one that looks cut short, it keeps the longer
+  outline. If the two disagree on class, the label and score come from the
+  full-frame box, else from the stronger one. In the swap, the full frame called
+  the bottle a bottle but stopped short of its base; a rotated whole-image view
+  outlined it fully as a can, and replacement copied the can label. The full
+  frame is preferred because crops can see only a base and score it higher.
+  Same-class replacements are unchanged.
+
+A cap boxed inside its bottle is kept, because a wide box inside a tall one may
+be a separate item lying across it. Same split, 960, after the changes:
+
+| Mode | Correct (before -> after) | Extra | Exact images |
+|---|---|---|---|
+| still | 15/16 -> 16/16 | 12 -> 2 | 4 -> 14 |
+| live-step | 15/16 -> 16/16 | 3 -> 0 | 13 -> 16 |
+
+Because these rules were chosen by looking at that split, they were also checked
+on 60 seeded-random training images (56 items, mostly Kaggle): no item was lost
+in either mode, still extras fell 15 -> 5, and live-step was unchanged (3). That
+sample had no class swaps, so the label rule is supported by one validation item.
+Enable diagnostics with:
 
 ```powershell
 .\.venv\Scripts\python.exe -m bcrs_vision.detector_app --device cpu --diagnostics
@@ -86,10 +144,8 @@ live comparison showed improved detection. Enable diagnostics with:
 
 `--bulk-imgsz` accepts 640, 960 and 1280. It changes only the full-frame bulk
 pass; cropped searches remain at their existing sizes. The 0.30 minimum bulk
-display threshold is unchanged. For lower latency, use `--bulk-imgsz 960`.
-The improvement is user-observed, not a measured held-out accuracy result;
-this checkout contains no dataset images. The real checkpoint was smoke-tested
-on a blank frame at 960 and 1280; that is a runtime check, not an accuracy benchmark.
+display threshold is unchanged. Use `--bulk-imgsz 1280` to restore the
+previous behaviour.
 
 With `--diagnostics`, expand **Scan details** to see candidate counts through
 full-frame output, mapped search candidates, face filtering, refinement, merging,
@@ -112,7 +168,7 @@ the model. The script warms each configuration and writes a JSON report to
 For an existing YOLO validation split, pass its image and label directories:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/compare_detection_resolution.py data/processed/pilot-yolo/images/val --labels data/processed/pilot-yolo/labels/val --sizes 960 1280
+.\.venv\Scripts\python.exe scripts/compare_detection_resolution.py data/processed/container-drive-v2-negatives/images/val --labels data/processed/container-drive-v2-negatives/labels/val --sizes 960 1280
 ```
 
 Labels must mirror image paths; negatives require explicit empty label files.
@@ -153,7 +209,7 @@ may supply different dimensions, which are displayed. Explicit device selection
 avoids an unwanted browser-default camera. Captures keep the native orientation.
 
 Container frames are capped at 1920 pixels on the longest edge. Frequent live
-box updates use a full-frame 1280 model pass with face rejection plus one 640
+box updates use a full-frame 960 model pass with face rejection plus one 640
 search view. Discovery includes quarter turns of the full image and overlapping
 shallow landscape strips, plus overlapping tall and wide crops for table-sized
 samples. A 16:9 image has 48 search views. Tall and rotated wide crops are
@@ -195,7 +251,23 @@ after two seconds. Fair scheduling retries unresolved barcode reads after 250 ms
 and accepted codes after 1000 ms. These intervals are minimum waits, not promises
 of completion when multiple items share the worker. Barcode decoding uses ZXing/OpenCV,
 including localized crop/rotation retries;
-it never reads digits from the known-product catalogue as a shortcut.
+it never reads digits from the known-product catalogue as a shortcut. For
+distant items (crop under 1000 px on its long side), when nothing reads and no
+bars can be located, the whole crop is enlarged 2× then 3× (bicubic) and read
+again; boxes map back to crop pixels. This adds up to about 0.4 s to a failed
+read of a small crop; larger crops already hold a readable barcode and skip it. The mark model, when no mark scores at least 0.75 after
+the sideways retries (which now run at the same 1280 px input size), also looks
+at two overlapping halves of the crop (0–60% and 40–100% of its long side), so
+a small mark reaches the model about 1.7× larger. Both retries only run after
+the normal read fails, so close items cost nothing extra.
+
+Dim light: a denoising filter before container detection was tried and
+removed (October 2026). It helped on 1280 px test photos with added grain, but
+live frames are 1920 px, where a dim room's grain reads lower and the filter
+did not switch on; forced on, it did not reduce dim-light false boxes. Those
+false boxes (a bright curtain rail, a face cut off by the frame edge) appear
+only in zoomed search views and are handled by retraining with dim-light
+negative frames.
 
 Coordinates are normalized to the camera source. Detail crop coordinates map
 back to that source. Codes and marks outside the item's box are rejected even

@@ -9,11 +9,19 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from bcrs_vision.detector_app import (
-    UltralyticsDetector, _angled_barcode_views, _located_barcode_candidates, _unrotate_polygon, _complete_tile_box, _container_tiles, _analyse_frame, _average_hash, _barcode_matched_detections, _decode_zxing,
+    DEFAULT_BULK_IMGSZ, UltralyticsDetector, _angled_barcode_views, _located_barcode_candidates, _unrotate_polygon, _complete_tile_box, _container_tiles, _analyse_frame, _average_hash, _barcode_matched_detections, _decode_zxing,
     _deduplicate_container_boxes, _exclude_face_boxes, _needs_rotated_view,
     _barcode_detail, _discovery_views, _prefer_face_free_container, _select_refinement_crop, make_handler,
     manifest_weights,
 )
+
+
+def bare_detector():
+    """A detector without loaded models; tests attach the parts they need."""
+    detector = UltralyticsDetector.__new__(UltralyticsDetector)
+    detector._bulk_imgsz = DEFAULT_BULK_IMGSZ
+    detector._diagnostics = False
+    return detector
 
 
 class FakeDetector:
@@ -46,7 +54,7 @@ class BarcodeAssociationTests(unittest.TestCase):
         from unittest.mock import patch, Mock
         from io import BytesIO
         from PIL import Image
-        detector = UltralyticsDetector.__new__(UltralyticsDetector)
+        detector = bare_detector()
         detector._confidence=.1; detector._display_confidence=.3
         detector._bulk_imgsz=1280; detector._diagnostics=True
         detector._device='cpu'; detector._face_detector=None; detector._lock=threading.Lock()
@@ -74,7 +82,7 @@ class BarcodeAssociationTests(unittest.TestCase):
         from unittest.mock import patch, Mock
         from io import BytesIO
         from PIL import Image
-        detector=UltralyticsDetector.__new__(UltralyticsDetector)
+        detector=bare_detector()
         detector._confidence=.1;detector._display_confidence=.1;detector._diagnostics=True
         detector._device='cpu';detector._face_detector=None;detector._lock=threading.Lock()
         def box(coords,score):
@@ -91,7 +99,7 @@ class BarcodeAssociationTests(unittest.TestCase):
         self.assertEqual(response['diagnostics']['counts'],{'full_frame':3,'mapped_candidates':3,
                          'face_filtered':3,'refined':3,'merged':2,'displayed':1})
         self.assertEqual(response['diagnostics']['display_confidence'],.3)
-        self.assertEqual(response['diagnostics']['full_frame_imgsz'],1280)
+        self.assertEqual(response['diagnostics']['full_frame_imgsz'],960)
         self.assertNotIn('diagnostics',ordinary)
         self.assertEqual(response['detections'],ordinary['detections'])
 
@@ -115,6 +123,39 @@ class BarcodeAssociationTests(unittest.TestCase):
         scene={'confidence':.6,'bbox_xyxy':[0,150,1400,900]}
         self.assertEqual(_deduplicate_container_boxes([bottle,scene],merge_fragments=True),[bottle])
 
+    def test_weaker_box_enclosing_item_and_background_is_dropped(self):
+        # Val-split C01-P50-06 and DRIVE-1026-074: crop views wrap a found can
+        # plus background, under 3x its area and with an off-centre extent.
+        can={'confidence':.86,'bbox_xyxy':[905,388,2139,3920]}
+        wrap={'confidence':.85,'bbox_xyxy':[62,365,2143,3935]}
+        self.assertEqual(_deduplicate_container_boxes([can,wrap],merge_fragments=True),[can])
+        can={'confidence':.87,'bbox_xyxy':[467,86,1408,2290]}
+        wrap={'confidence':.54,'bbox_xyxy':[447,94,1907,1916]}
+        self.assertEqual(_deduplicate_container_boxes([can,wrap],merge_fragments=True),[can])
+
+    def test_longer_crop_view_extends_box_but_keeps_full_frame_label(self):
+        # Val-split C01-P50-05: the full frame labels the bottle correctly but
+        # stops short; a rotated whole-image view outlines it fully as a can.
+        bottle={'class_id':0,'class_name':'plastic_bottle','confidence':.921,'bbox_xyxy':[994,322,2056,3324]}
+        can={'class_id':1,'class_name':'metal_can','confidence':.848,'bbox_xyxy':[980,267,2094,3889],
+             'focused_view':True,'search_view':0}
+        merged=_deduplicate_container_boxes([bottle,can],merge_fragments=True)
+        self.assertEqual(merged,[{**can,'class_id':0,'class_name':'plastic_bottle','confidence':.921}])
+
+    def test_full_frame_label_survives_a_stronger_crop_end_fragment(self):
+        base={'class_id':1,'class_name':'metal_can','confidence':.94,'bbox_xyxy':[1000,2000,2000,3600],
+              'focused_view':True}
+        bottle={'class_id':0,'class_name':'plastic_bottle','confidence':.89,'bbox_xyxy':[990,300,2010,3700]}
+        self.assertEqual(_deduplicate_container_boxes([base,bottle],merge_fragments=True),[bottle])
+
+    def test_discovery_edge_margin_rejects_box_just_inside_a_cut_edge(self):
+        # Val-split C01-P50-01: a bottom crop sees the bottle base 18 px below its cut.
+        tile=(450,2500,3000,4000)
+        base=[567,18,1602,1445]
+        self.assertTrue(_complete_tile_box(base,tile,3000,4000))
+        self.assertFalse(_complete_tile_box(base,tile,3000,4000,margin_fraction=.03))
+        self.assertTrue(_complete_tile_box([567,60,1602,1445],tile,3000,4000,margin_fraction=.03))
+
     def test_sideways_discovery_preserves_full_bottle_and_maps_back_to_source(self):
         from unittest.mock import patch, Mock
         from io import BytesIO
@@ -125,7 +166,7 @@ class BarcodeAssociationTests(unittest.TestCase):
         # Both orientation families occur early, rather than separate sweeps.
         self.assertTrue(any(angle==0 for angle,_ in views[2:12]))
         self.assertLess(views.index(view),12)
-        detector=UltralyticsDetector.__new__(UltralyticsDetector)
+        detector=bare_detector()
         detector._confidence=.1;detector._display_confidence=.3;detector._device='cpu'
         detector._face_detector=None;detector._lock=threading.Lock()
         empty=SimpleNamespace(boxes=[],names={0:'plastic_bottle'})
@@ -149,7 +190,7 @@ class BarcodeAssociationTests(unittest.TestCase):
             return SimpleNamespace(conf=SimpleNamespace(item=lambda: confidence),
                                    cls=SimpleNamespace(item=lambda: 0),
                                    xyxy=[SimpleNamespace(tolist=lambda: coords)])
-        detector = UltralyticsDetector.__new__(UltralyticsDetector)
+        detector = bare_detector()
         detector._confidence = .1
         detector._display_confidence = .1
         detector._device = "cpu"
@@ -183,7 +224,7 @@ class BarcodeAssociationTests(unittest.TestCase):
             return SimpleNamespace(conf=SimpleNamespace(item=lambda: confidence),
                 cls=SimpleNamespace(item=lambda: 0),
                 xyxy=[SimpleNamespace(tolist=lambda: coords)])
-        detector = UltralyticsDetector.__new__(UltralyticsDetector)
+        detector = bare_detector()
         detector._confidence = .1
         detector._display_confidence = .1
         detector._device = "cpu"
@@ -202,14 +243,14 @@ class BarcodeAssociationTests(unittest.TestCase):
         self.assertEqual(len(result["detections"]), 1)
         self.assertEqual(result["detections"][0]["confidence"], .9)
         self.assertEqual(result["detections"][0]["bbox_xyxy"], [196, 204, 401, 824])
-        self.assertEqual(detector._model.predict.call_args_list[0].kwargs["imgsz"], 1280)
+        self.assertEqual(detector._model.predict.call_args_list[0].kwargs["imgsz"], 960)
         self.assertEqual(detector._model.predict.call_args_list[1].kwargs["imgsz"], 640)
 
     def test_quick_bulk_runs_one_detection_pass_without_barcode_work(self):
         from unittest.mock import patch, Mock
         from io import BytesIO
         from PIL import Image
-        detector = UltralyticsDetector.__new__(UltralyticsDetector)
+        detector = bare_detector()
         detector._confidence = .1
         detector._display_confidence = .3
         detector._device = "cpu"
@@ -235,7 +276,7 @@ class BarcodeAssociationTests(unittest.TestCase):
         from unittest.mock import patch, Mock
         from io import BytesIO
         from PIL import Image
-        detector = UltralyticsDetector.__new__(UltralyticsDetector)
+        detector = bare_detector()
         detector._confidence = .1
         detector._display_confidence = .3
         detector._device = "cpu"
@@ -331,7 +372,7 @@ class BarcodeAssociationTests(unittest.TestCase):
         from io import BytesIO
         from PIL import Image
         # Keep the image square so this isolates association from tile merging.
-        detector = UltralyticsDetector.__new__(UltralyticsDetector)
+        detector = bare_detector()
         detector._confidence = .1
         detector._display_confidence = .3
         detector._device = "cpu"
@@ -397,6 +438,34 @@ class BarcodeAssociationTests(unittest.TestCase):
             result = _barcode_detail(image, region)
         self.assertEqual(result["barcodes"][0]["value"], "9336243003951")
         self.assertEqual(result["barcodes"][0]["type"], "EAN_13")
+
+    def test_distant_barcode_is_read_after_enlarging_the_crop(self):
+        from PIL import Image
+        import numpy as np
+        import zxingcpp
+        if not hasattr(zxingcpp, "create_barcode"):
+            self.skipTest("ZXing writer is unavailable")
+        code = zxingcpp.create_barcode("9336243003951", zxingcpp.BarcodeFormat.EAN13)
+        pattern = Image.fromarray(np.asarray(zxingcpp.write_barcode_to_image(code, scale=4))).convert("L")
+        # About 1.2 px per bar: too small to read or locate at native size.
+        distant = pattern.resize((140, 34), Image.Resampling.BILINEAR).convert("RGB")
+        crop = Image.new("RGB", (320, 700), (235, 235, 235))
+        crop.paste(distant, (120, 300))
+        result = _barcode_detail(crop)
+        self.assertEqual(result["barcodes"][0]["value"], "9336243003951")
+        x1, y1, x2, y2 = result["barcodes"][0]["bbox_xyxy"]
+        # The box is in the crop's own pixels (bars at x 120-260, y 300-334),
+        # not the enlarged copy's; the scan strip is widened vertically as usual.
+        self.assertTrue(100 <= x1 < x2 <= 280 and 250 <= y1 < 317 < y2 <= 380)
+
+    def test_enlarged_retry_is_only_for_small_distant_crops(self):
+        from unittest.mock import patch
+        from PIL import Image
+        for size, calls in (((600, 1000), 1), ((400, 900), 5)):
+            with patch("bcrs_vision.detector_app._decode_zxing", return_value=[]) as decode, \
+                 patch("bcrs_vision.detector_app._barcode_regions", return_value=[]):
+                _barcode_detail(Image.new("RGB", size))
+            self.assertEqual(decode.call_count, calls, size)
 
     def test_weak_small_bottle_gets_tighter_second_view(self):
         box = SimpleNamespace(conf=SimpleNamespace(item=lambda: 0.28),
@@ -1035,6 +1104,19 @@ class DefaultWeightsTest(unittest.TestCase):
     def test_repository_manifest_points_at_files_that_exist(self):
         for role in ("container", "bcrs_mark", "bottle_shape_experimental"):
             self.assertTrue(manifest_weights(role).is_file(), role)
+
+
+class ImageValidationTest(unittest.TestCase):
+    def test_undersized_bulk_image_is_rejected_before_planning_search_views(self):
+        from io import BytesIO
+        from unittest.mock import patch
+        from PIL import Image
+        buffer = BytesIO(); Image.new("RGB", (10, 10)).save(buffer, format="PNG")
+        detector = bare_detector()
+        with patch("bcrs_vision.detector_app._discovery_views") as views:
+            with self.assertRaisesRegex(ValueError, "at least 16"):
+                detector.predict(buffer.getvalue(), bulk=True)
+            views.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -54,20 +54,50 @@ function nextDiscoveryView(regions,items,visited) {
   if(selected>=0)visited.add(selected);
   return selected;
 }
+// Recovery candidates: missing items (most recently lost first), then
+// low-score or rotated-view items (least recently focused first).
+const RECOVERY_COOLDOWN_MS = 350;
+function nextRecoveryItem(items,now) {
+  const focusAt=t=>t.focusAt ?? -Infinity;
+  return items.filter(t=>(!t.current || t.score<.6 || t.detection.focused_view) && now-focusAt(t)>=RECOVERY_COOLDOWN_MS)
+    .sort((a,b)=>Number(a.current)-Number(b.current) || (a.current ? 0 : b.lastSeen-a.lastSeen) || focusAt(a)-focusAt(b))[0];
+}
 class ContainerTracks {
-  constructor({absenceMs = 3000, confirmationFrames = 2} = {}) {
+  constructor({absenceMs = 3000, confirmationFrames = 2, reunionMs = 30000} = {}) {
     this.absenceMs = absenceMs;
     this.confirmationFrames = confirmationFrames;
+    this.reunionMs = reunionMs;
     this.items = new Map();
+    // Expired items with a confirmed barcode, keyed by that code, so a
+    // container that leaves view and returns keeps its ID and batch record.
+    this.retired = new Map();
     this.nextId = 1;
     this.generation = 0;
   }
-  clear() { this.items.clear(); this.generation++; this.lastLiveAt=null; this.replyGapMs=0; }
+  clear() { this.items.clear(); this.retired.clear(); this.generation++; this.lastLiveAt=null; this.replyGapMs=0; }
   // How long a live item stays "in view" between replies: 500 ms locally, longer
   // when replies arrive slowly (a hosted CPU server), but at most half the expiry.
   get currentMs() { return Math.min(this.absenceMs/2, Math.max(500, 1.5*(this.replyGapMs||0))); }
   expire(now) {
-    for (const [id, t] of this.items) if (now - t.lastSeen > this.absenceMs) this.items.delete(id);
+    for (const [id, t] of this.items) if (now - t.lastSeen > this.absenceMs) {
+      const code = trackProduct(t).code;
+      if (code) this.retired.set(code, t);
+      this.items.delete(id);
+    }
+    for (const [code, t] of this.retired) if (now - t.lastSeen > this.reunionMs) this.retired.delete(code);
+  }
+  // Only a track first seen after the old one vanished can be its return;
+  // an identical product that was already in view stays separate.
+  reunite(t, still) {
+    const code = trackProduct(t, still).code, old = code && this.retired.get(code);
+    if (!old || t.firstSeen < old.lastSeen) return;
+    this.retired.delete(code);
+    for (const [key, n] of old.codes) t.codes.set(key, (t.codes.get(key) || 0) + n);
+    for (const [key, p] of old.products) if (!t.products.has(key)) t.products.set(key, p);
+    if (!t.mark && old.mark) t.mark = old.mark;
+    this.items.delete(t.id);
+    Object.assign(t, {id: old.id, colour: old.colour, batchKey: old.batchKey, firstSeen: old.firstSeen});
+    this.items.set(t.id, t);
   }
   update(result, now, still = false) {
     if (!still) {
@@ -168,10 +198,11 @@ class ContainerTracks {
     t.overlayBox=[...snapshot.box]; t.overlayAt=now; t.detailAt=now;
     t.cropPixels=detail.cropPixels; t.detailError=detail.error || null;
     // Count completed requests only, and discard hints from an older view.
-    const previous=t.guidanceDetail, sameView=previous && trackIoU(previous.box,snapshot.box)>.65;
+    const previous=t.guidanceDetail, sameView=previous && trackIoU(previous.box,snapshot.box)>SAME_VIEW_IOU;
     t.guidanceDetail={box:[...snapshot.box],at:now,quality:detail.barcode?.frame_quality,
       barcodeAttempts:(sameView?previous.barcodeAttempts:0)+(detail.barcode?1:0),
       markAttempts:(sameView?previous.markAttempts:0)+(detail.mark?1:0)};
+    this.reunite(t, still);
     return true;
   }
 }
@@ -183,30 +214,32 @@ function trackProduct(t,still=false) {
     : {code:null,product:null,conflict:true};
 }
 // Guidance never changes evidence or eligibility. Live hints must persist for
-// 800 ms; resolved hints clear immediately rather than requesting a stale action.
+// HINT_HOLD_MS; resolved hints clear immediately rather than requesting a stale action.
+const HINT_HOLD_MS=800, HINT_DETAIL_MS=2500, SAME_VIEW_IOU=.65, MARK_PASS=.75;
 function trackGuidance(t,now,{still=false,frameSize=[0,0],markAvailable=true}={}) {
   let code=null, message='Checking…';
+  const attempts=still?1:2;
   const hint=(key,text)=>{code=key;message=text;};
   const detail=t.guidanceDetail, read=trackProduct(t,still);
-  const fresh=detail && (still || now-detail.at<2500) && trackIoU(detail.box,t.box)>.65;
+  const fresh=detail && (still || now-detail.at<HINT_DETAIL_MS) && trackIoU(detail.box,t.box)>SAME_VIEW_IOU;
   if(!t.current) { t.guidanceCandidate=null; return null; }
   const [x1,y1,x2,y2]=t.box, width=(x2-x1)*frameSize[0], height=(y2-y1)*frameSize[1];
   if(x1<=.005 || y1<=.005 || x2>=.995 || y2>=.995)
     hint('clipped','Keep the whole container in view');
   else if(width>0 && height>0 && (Math.min(width,height)<48 || Math.max(width,height)<96))
     hint('too_small','Move this container closer');
-  else if(fresh && !read.code && detail.barcodeAttempts>=(still?1:2) && detail.quality?.reasons?.includes('blurred'))
+  else if(fresh && !read.code && detail.barcodeAttempts>=attempts && detail.quality?.reasons?.includes('blurred'))
     hint('blurred','Hold the camera and container steady; check focus');
-  else if(fresh && !read.code && detail.barcodeAttempts>=(still?1:2) && !t.detailError) {
+  else if(fresh && !read.code && detail.barcodeAttempts>=attempts && !t.detailError) {
     if(read.conflict) hint('conflicting_codes','Keep only this container’s barcode in its box');
     else if(!t.codes.size) hint('barcode_unreadable','Turn the barcode toward the camera');
-  } else if(fresh && read.code && markAvailable && detail.markAttempts>=(still?1:2) &&
-      (!t.mark || t.mark.confidence<.75) && !t.detailError)
+  } else if(fresh && read.code && markAvailable && detail.markAttempts>=attempts &&
+      (!t.mark || t.mark.confidence<MARK_PASS) && !t.detailError)
     hint('mark_unresolved','Show the Deposit Mark beside the barcode');
-  else if(read.code && (!markAvailable || t.mark?.confidence>=.75)) message='';
+  else if(read.code && (!markAvailable || t.mark?.confidence>=MARK_PASS)) message='';
   if(!code) { t.guidanceCandidate=null; return message?{code:'checking',message}:null; }
   if(t.guidanceCandidate?.code!==code)t.guidanceCandidate={code,since:now};
-  return still || now-t.guidanceCandidate.since>=800 ? {code,message} : {code:'checking',message:'Checking…'};
+  return still || now-t.guidanceCandidate.since>=HINT_HOLD_MS ? {code,message} : {code:'checking',message:'Checking…'};
 }
 function trackShapeConfidence(t,now,{still=false,conditionAvailable=true,conditionEnabled=true,conditionClasses=['plastic_bottle']}={}) {
   const c=t.condition, type=trackProduct(t,still).product?.container_class || t.type;
@@ -236,7 +269,7 @@ function trackChecklist(t,now,{still=false,markAvailable=true,conditionAvailable
       detail:!markAvailable?'Mark check is off':t.mark&&t.mark.confidence>=.75?'Mark seen on this item':t.mark?'Possible mark, checking':'Looking for the mark',
       tech:t.mark?`Mark score ${Math.round(t.mark.confidence*100)}%`:''},
     {name:type==='metal_can'?'Can shape':'Bottle shape',state:!shapeEnabled?'unavailable':condition?.label==='intact'?'pass':condition?.label==='crushed'?'warn':condition?'working':'waiting',
-      detail:!conditionAvailable || !conditionEnabled?'Shape check is off':!shapeEnabled?'Shape model not loaded for this type':shapeScore!=null?`${shapeScore}% crushed-shape confidence${condition?.label==='unclear'?' · uncertain':''}`:condition?(condition.reason || 'Not enough detail'):'Checking the shape',
+      detail:!conditionAvailable || !conditionEnabled?'Shape check is off':!shapeEnabled?'Shape model not loaded for this type':condition?.label==='intact'?'Looks intact':condition?.label==='crushed'?'Crushed or flattened. Check by hand':shapeScore!=null?`${shapeScore}% crushed-shape confidence${condition?.label==='unclear'?' · uncertain':''}`:condition?(condition.reason || 'Not enough detail'):'Checking the shape',
       tech:condition && condition.confidence!=null?`Shape score ${Math.round(condition.confidence*100)}% (experimental)`:''}
   ];
 }
@@ -252,6 +285,14 @@ function trackDamage(t) {
   const percent=Math.round(Math.max(0,Math.min(100,raw)));
   return {percent,level:percent>=DAMAGE_HEAVY?'heavy':percent>=DAMAGE_SOME?'some':'low'};
 }
+// The card meter: measured damage when the model gives it, otherwise the
+// crushed-shape score. The score has its own level so it never reads as damage.
+function trackMeter(t,now,options={}) {
+  const damage=trackDamage(t);
+  if(damage) return {kind:'damage',...damage};
+  const percent=trackShapeConfidence(t,now,options);
+  return percent==null?null:{kind:'shape',percent,level:'score'};
+}
 // One state per item: problem (any failed check or heavy damage), pass (every
 // available check passed), otherwise working or waiting.
 function itemState(checks,damage) {
@@ -260,4 +301,4 @@ function itemState(checks,damage) {
   if(states.every(state=>state==='pass')) return 'pass';
   return states.includes('working')?'working':'waiting';
 }
-if (typeof module!=="undefined") module.exports={ContainerTracks,trackIoU,trackProduct,trackChecklist,trackDamage,trackShapeConfidence,itemState,regionCoverage,sameContainerBox,trackGuidance,nextDiscoveryView};
+if (typeof module!=="undefined") module.exports={ContainerTracks,trackIoU,trackProduct,trackChecklist,trackDamage,trackShapeConfidence,trackMeter,itemState,regionCoverage,sameContainerBox,trackGuidance,nextDiscoveryView,nextRecoveryItem};

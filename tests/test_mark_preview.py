@@ -55,6 +55,53 @@ class MarkPreviewTests(unittest.TestCase):
         self.assertEqual(model.predict.call_count, 3)
         self.assertEqual([call.kwargs["device"] for call in model.predict.call_args_list], ["mps"] * 3)
 
+    def test_rotated_retry_uses_the_full_input_size(self):
+        model = Mock()
+        model.predict.return_value = [SimpleNamespace(boxes=[])]
+        content = io.BytesIO()
+        Image.new("RGB", (100, 80)).save(content, format="PNG")
+        with TemporaryDirectory() as directory, patch("ultralytics.YOLO", return_value=model):
+            weights = Path(directory) / "mark.pt"
+            weights.touch()
+            MarkPreview(weights, input_size=1280, rotated_fallback=True).predict(content.getvalue())
+        self.assertEqual([call.kwargs["imgsz"] for call in model.predict.call_args_list], [1280] * 3)
+
+    def test_small_mark_is_found_in_a_half_of_a_tall_crop(self):
+        def box(coords, confidence):
+            return SimpleNamespace(xyxy=[SimpleNamespace(tolist=lambda: coords)],
+                                   conf=SimpleNamespace(item=lambda: confidence))
+        model = Mock()
+        model.predict.side_effect = [
+            [SimpleNamespace(boxes=[])],                          # whole crop
+            [SimpleNamespace(boxes=[])], [SimpleNamespace(boxes=[])],  # rotations
+            [SimpleNamespace(boxes=[])],                          # top half
+            [SimpleNamespace(boxes=[box([10, 20, 40, 50], .8)])]]  # bottom half
+        content = io.BytesIO()
+        Image.new("RGB", (100, 400)).save(content, format="PNG")
+        with TemporaryDirectory() as directory, patch("ultralytics.YOLO", return_value=model):
+            weights = Path(directory) / "mark.pt"
+            weights.touch()
+            result = MarkPreview(weights, rotated_fallback=True,
+                                 split_fallback=True).predict(content.getvalue())
+        halves = [call.args[0].size for call in model.predict.call_args_list[3:]]
+        self.assertEqual(halves, [(100, 240), (100, 240)])
+        # The bottom half starts 160 px down, so its box moves down by that much.
+        self.assertEqual(result["marks"], [{"bbox_xyxy": [10, 180, 40, 210], "confidence": .8}])
+
+    def test_confident_mark_skips_the_half_crop_retry(self):
+        def box(coords, confidence):
+            return SimpleNamespace(xyxy=[SimpleNamespace(tolist=lambda: coords)],
+                                   conf=SimpleNamespace(item=lambda: confidence))
+        model = Mock()
+        model.predict.return_value = [SimpleNamespace(boxes=[box([10, 20, 40, 50], .9)])]
+        content = io.BytesIO()
+        Image.new("RGB", (100, 400)).save(content, format="PNG")
+        with TemporaryDirectory() as directory, patch("ultralytics.YOLO", return_value=model):
+            weights = Path(directory) / "mark.pt"
+            weights.touch()
+            MarkPreview(weights, rotated_fallback=True, split_fallback=True).predict(content.getvalue())
+        self.assertEqual(model.predict.call_count, 1)
+
     def test_rotated_boxes_map_back_to_camera_coordinates(self):
         original = [100, 30, 200, 80]
         self.assertEqual(unrotate_box([30, 440, 80, 540], 90, 640, 480), original)

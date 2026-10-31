@@ -123,8 +123,7 @@ async function detectLive(session) {
     $('camera-frame').style.setProperty('--source-ratio',dimensions[0]/dimensions[1]);
     const blob=await canvasBlob(frameCanvas($('camera'),1920),.94);
     const items=tracks.visible(now());
-    const focus=items.filter(t=>(!t.current || t.score<.6 || t.detection.focused_view) && now()-(t.focusAt ?? -Infinity)>=350)
-      .sort((a,b)=>Number(a.current)-Number(b.current) || (a.focusAt ?? -Infinity)-(b.focusAt ?? -Infinity))[0];
+    const focus=nextRecoveryItem(items,now());
     // Two discovery slots per recovery slot, with a cooldown for known items.
     const useFocus=focus && liveTurn++%3===2;
     if(useFocus)focus.focusAt=now();
@@ -150,8 +149,7 @@ function startLive() {
   if(sourceKind==='image' || sourceKind==='condition')clearTracks();
   sourceKind='camera';
   for(const t of tracks.items.values())t.lastSeen=now();
-  sourceImage=null; conditionOnly=null; stillView=false; liveScanning=true; liveSession++; updateTimes=[]; searchView=0;liveTurn=0;
-  searchedViews.clear();searchRegions=[];
+  sourceImage=null; conditionOnly=null; stillView=false; liveScanning=true; liveSession++; updateTimes=[]; resetDiscovery();
   $('image-stage').hidden=true; $('camera-panel').hidden=false;
   $('image-title').textContent='Live camera'; $('scan-button').textContent='Pause live scan';
   $('live-dot').classList.add('active'); $('live-status-text').textContent='Live';
@@ -243,8 +241,9 @@ function showCloseup() {
 }
 setInterval(showCloseup, 250);
 function resetCloseup() { closeupState = {history: []}; const box = $('closeup-type'); if (box) box.hidden = true; }
+function resetDiscovery() { searchedViews.clear(); searchRegions=[]; searchView=0; liveTurn=0; }
 function clearTracks() {
-  searchedViews.clear();searchRegions=[];searchView=0;liveTurn=0;
+  resetDiscovery();
   for(const t of tracks.items.values())releaseThumb(t.thumbnail);
   tracks.clear(); cards.clear(); conditionOnly=null; latestFrame=null; resetCloseup();
   $('track-list').replaceChildren(); $('live-overlay').replaceChildren();
@@ -271,7 +270,8 @@ function createCard(t) {
   const verdict=element('p','track-verdict','Not accepted, try again'); verdict.dataset.verdict='try_again';
   const damage=element('div','damage'), damageTop=element('div','damage-top');
   const damageValue=element('strong','damage-value','—'), damageNote=element('small','damage-note','Not measured yet');
-  damageTop.append(element('span','damage-label','Crushed-shape confidence'),damageValue,damageNote);
+  const damageLabel=element('span','damage-label','Crushed-shape confidence');
+  damageTop.append(damageLabel,damageValue,damageNote);
   const damageBar=element('div','damage-bar'), damageFill=element('span','damage-fill');
   damageBar.setAttribute('role','meter');damageBar.setAttribute('aria-label','Crushed-shape confidence');
   damageBar.setAttribute('aria-valuemin','0');damageBar.setAttribute('aria-valuemax','100');
@@ -283,9 +283,9 @@ function createCard(t) {
   });
   const foot=element('div','track-foot'), tech=element('details','track-tech'), techBody=element('p');
   tech.append(element('summary','','Technical details'),techBody);
-  const guidance=element('p','track-guidance'); guidance.setAttribute('role','status'); guidance.hidden=true;
+  const guidance=element('p','track-guidance'); guidance.hidden=true;
   card.append(head,verdict,damage,list,guidance,foot,tech); $('track-list').append(card);
-  return {card,verdict,thumb,title,summary,rows,foot,guidance,techBody,damage,damageValue,damageNote,damageBar,damageFill};
+  return {card,verdict,thumb,title,summary,rows,foot,guidance,techBody,damage,damageLabel,damageValue,damageNote,damageBar,damageFill};
 }
 function updateCard(t,time) {
   let c=cards.get(t.id); if(!c){c=createCard(t);cards.set(t.id,c);}
@@ -306,15 +306,19 @@ function updateCard(t,time) {
   c.verdict.dataset.verdict=v.verdict; c.verdict.textContent=`${VERDICT_COPY[v.verdict]}: ${v.reason}`;
   c.title.textContent=` ${verdictTitle(v,type)}`;
   c.summary.dataset.state=state; c.card.dataset.state=state; c.card.dataset.group=groupOf(state);
-  const score=trackShapeConfidence(t,time,{still:stillView,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked});
-  c.damage.dataset.level=score==null?'none':score>=80?'heavy':score<=20?'low':'some';
-  c.damageBar.hidden=score==null;
-  c.damageValue.textContent=score==null?'—':`${score}%`;
-  c.damageFill.style.setProperty('--damage',`${score ?? 0}%`);
-  c.damageNote.textContent=score==null?checks[4].detail:
+  const meter=trackMeter(t,time,{still:stillView,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked});
+  const measured=meter?.kind==='damage', meterName=measured?'Damage':'Crushed-shape confidence';
+  c.damageLabel.textContent=meterName; c.damageBar.setAttribute('aria-label',meterName);
+  c.damage.dataset.level=meter?.level || 'none';
+  c.damageBar.hidden=!meter;
+  c.damageValue.textContent=meter?`${meter.percent}%`:'—';
+  c.damageFill.style.setProperty('--damage',`${meter?.percent ?? 0}%`);
+  c.damageNote.textContent=!meter?checks[4].detail:
+    measured?{low:'Light wear',some:'Some damage',heavy:'Heavy damage. Check by hand'}[meter.level]:
     t.condition.label==='unclear'?'Uncertain model score · not damage severity':'Model score · not damage severity';
-  c.damageBar.setAttribute('aria-valuenow',String(score ?? 0));
-  c.damageBar.setAttribute('aria-valuetext',score==null?c.damageNote.textContent:`${score}% confidence in crushed shape; not damage severity`);
+  c.damageBar.setAttribute('aria-valuenow',String(meter?.percent ?? 0));
+  c.damageBar.setAttribute('aria-valuetext',!meter?c.damageNote.textContent:
+    measured?`${meter.percent}%, ${c.damageNote.textContent}`:`${meter.percent}% confidence in crushed shape; not damage severity`);
   c.foot.textContent=t.detailError?'Couldn’t read this item up close. It will try again.':!t.current?`Out of view, leaving in ${Math.max(0,(tracks.absenceMs-time+t.lastSeen)/1000).toFixed(1)} s`:
     t.cropPixels?(read.product?'Checked up close and found in the product list':'Checked up close'):'Waiting for a close-up look';
   const source=stillView?sourceImage:$('camera');
@@ -323,6 +327,7 @@ function updateCard(t,time) {
   if(guidance){c.guidance.dataset.code=guidance.code;if(c.guidance.textContent!==guidance.message)c.guidance.textContent=guidance.message;}
   c.techBody.textContent=[...checks.map(check=>check.tech).filter(Boolean),
     t.cropPixels?`Close-up crop ${t.cropPixels.join(' × ')} px`:'',t.detailError?`Error: ${t.detailError}`:''].filter(Boolean).join('\n') || 'No readings yet';
+  return guidance;
 }
 function outline(overlay,box,colour,kind='container',polygon=null) {
   if(!box || box[2]<=box[0] || box[3]<=box[1]) return;
@@ -338,14 +343,13 @@ function outline(overlay,box,colour,kind='container',polygon=null) {
   }
   overlay.append(node);
 }
-function renderCameraGuidance(items) {
+function renderCameraGuidance(items,hints) {
   const panel=$('camera-guidance');
   panel.hidden=Boolean(conditionOnly) || !(cameraStream || sourceImage);
-  const hints=items.map(t=>({item:t,hint:cards.get(t.id)?.guidance}))
-    .filter(({hint})=>hint && !hint.hidden && hint.dataset.code!=='checking');
-  const rows=hints.map(({item,hint})=>({text:`#${String(item.id).padStart(2,'0')} · ${hint.textContent}`,colour:item.colour}));
+  const rows=items.filter(t=>hints.get(t.id) && hints.get(t.id).code!=='checking')
+    .map(t=>({text:`#${String(t.id).padStart(2,'0')} · ${hints.get(t.id).message}`,colour:t.colour}));
   if(!rows.length)rows.push({text:!items.length?'Place containers fully in view with space between them':
-    items.some(t=>cards.get(t.id)?.guidance.dataset.code==='checking' && !cards.get(t.id).guidance.hidden)?'Checking containers…':'No capture adjustments needed'});
+    items.some(t=>hints.get(t.id)?.code==='checking')?'Checking containers…':'No capture adjustments needed'});
   const signature=JSON.stringify(rows);
   if(panel.dataset.signature===signature)return;
   panel.dataset.signature=signature;
@@ -370,8 +374,8 @@ function render() {
   const ids=new Set(items.map(t=>t.id));
   for(const [id,c] of cards) if(!ids.has(id)){releaseThumb(c.thumb.src);c.card.remove();cards.delete(id);}
   $('track-list').querySelector('.empty-register')?.remove();
-  for(const t of items) updateCard(t,time);
-  renderCameraGuidance(inView);
+  const hints=new Map(items.map(t=>[t.id,updateCard(t,time)]));
+  renderCameraGuidance(inView,hints);
   lastItems=items; renderSummary();
   if(!items.length && !conditionOnly) {
     const empty=element('div','empty-register');empty.innerHTML='<svg class="empty-icon" aria-hidden="true"><use href="#i-bottle"/></svg>';
@@ -508,11 +512,13 @@ function renderBatch() {
     else thumb.innerHTML=`<svg class="batch-glyph" aria-hidden="true"><use href="#${r.type==='metal_can'?'i-can':'i-bottle'}"/></svg>`;
     const text=element('span','batch-text');
     text.append(element('strong','',`#${String(r.number).padStart(2,'0')} ${r.title}`),element('small','',issueText(r)),element('small','batch-source',r.source));
-    const score=r.crushed_shape_confidence_percent;
-    const damage=element('span','batch-damage',score==null?'—':`${score}%`);
-    damage.dataset.level=score==null?'none':score>=80?'heavy':score<=20?'low':'some';
-    damage.append(element('small','batch-score-label','Crushed-shape confidence'));
-    damage.setAttribute('aria-label',score==null?'Shape confidence not available':`Crushed-shape confidence ${score}%; not damage severity`);
+    // Measured damage wins; a shape score keeps its own neutral level.
+    const score=r.crushed_shape_confidence_percent, shown=r.damage?r.damage.percent:score;
+    const damage=element('span','batch-damage',shown==null?'—':`${shown}%`);
+    damage.dataset.level=r.damage?.level || (score==null?'none':'score');
+    // Only a shape score needs a caption, so it cannot be read as damage.
+    if(!r.damage && score!=null)damage.append(element('small','batch-score-label','Crushed-shape confidence'));
+    damage.setAttribute('aria-label',r.damage?`Damage ${r.damage.percent}%`:score==null?'Shape confidence not available':`Crushed-shape confidence ${score}%; not damage severity`);
     const pill=element('span','track-progress',{pass:'Looks fine',problem:'Needs a look'}[r.state] || 'Checking'); pill.dataset.state=r.state;
     head.append(thumb,text,damage,pill);
     const checks=element('div','item-checks');
