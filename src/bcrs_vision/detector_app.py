@@ -21,7 +21,8 @@ from bcrs_vision.mark_preview import MarkPreview, unrotate_box
 
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 DEFAULT_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
-DEFAULT_BULK_IMGSZ = 1280
+DEFAULT_BULK_IMGSZ = 960
+BULK_IMGSZ_CHOICES = (640, 960, 1280)
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -50,7 +51,7 @@ class UltralyticsDetector:
             raise ValueError("confidence must be greater than 0 and at most 1")
         if not 0 < display_confidence <= 1:
             raise ValueError("display_confidence must be greater than 0 and at most 1")
-        if bulk_imgsz not in (640, 960, 1280):
+        if bulk_imgsz not in BULK_IMGSZ_CHOICES:
             raise ValueError("bulk_imgsz must be 640, 960 or 1280")
         try:
             from ultralytics import YOLO
@@ -91,14 +92,15 @@ class UltralyticsDetector:
             raise ValueError("The uploaded file is not a readable image") from exc
 
         width, height = image.size
-        discovery_views = _discovery_views(width, height) if bulk else []
         if width < 16 or height < 16:
             raise ValueError("Image dimensions must be at least 16 by 16 pixels")
         if width * height > 50_000_000:
             raise ValueError("Image dimensions are too large")
+        discovery_views = _discovery_views(width, height) if bulk else []
 
         started = time.perf_counter()
-        stages = {} if getattr(self, "_diagnostics", False) else None
+        stages = {} if self._diagnostics else None
+        full_frame_imgsz = self._bulk_imgsz if bulk else 640
         def record_stage(name, boxes):
             if stages is not None:
                 stages[name] = [{key: item[key] for key in ("class_name", "confidence", "bbox_xyxy")}
@@ -109,7 +111,7 @@ class UltralyticsDetector:
             faces = _detect_faces(image, self._face_detector)
             result = self._model.predict(
                 source=image,
-                imgsz=getattr(self, "_bulk_imgsz", DEFAULT_BULK_IMGSZ) if bulk else 640,
+                imgsz=full_frame_imgsz,
                 conf=self._confidence,
                 device=self._device,
                 verbose=False,
@@ -175,7 +177,11 @@ class UltralyticsDetector:
                         raw = box.xyxy[0].tolist()
                         if angle and tiled.names[int(box.cls.item())] == 'plastic_bottle' and raw[2]-raw[0] > .75*(raw[3]-raw[1]):
                             continue
-                        if _complete_tile_box(local, tile, width, height):
+                        # A full sweep's overlapping views see an item cut here
+                        # whole elsewhere. A live request runs one view, which may
+                        # be the only one holding a sideways bottle's full length.
+                        if _complete_tile_box(local, tile, width, height,
+                                              margin_fraction=0 if fast else .03):
                             predictions.append((box, angle, tile[:2], crop_image.size, (0, 0)))
                             view_indices[id(box)] = search % len(discovery_views) if fast else view_index
             if refinement is not None:
@@ -328,7 +334,7 @@ class UltralyticsDetector:
                 "search_regions": [[round(v/(width if i%2==0 else height),6) for i,v in enumerate(tile)]
                                    for _,tile in discovery_views]} if bulk else {}),
             **({"diagnostics": {"bulk": bulk, "fast": fast,
-                 "full_frame_imgsz": getattr(self, "_bulk_imgsz", DEFAULT_BULK_IMGSZ) if bulk else 640,
+                 "full_frame_imgsz": full_frame_imgsz,
                  "proposal_confidence": self._confidence, "display_confidence": display_floor,
                  "counts": {name: len(boxes) for name, boxes in stages.items()},
                  "stages": stages}} if stages is not None else {}),
@@ -343,14 +349,19 @@ def _box_iou(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 def _complete_tile_box(box: list[float], tile: tuple[int, int, int, int],
-                       width: int, height: int) -> bool:
-    """Reject a crop-truncated item so two tile fragments are not counted twice."""
+                       width: int, height: int, margin_fraction: float = 0) -> bool:
+    """Reject a crop-truncated item so two tile fragments are not counted twice.
+
+    margin_fraction widens the cut-edge margin to a share of the tile side:
+    models rarely draw a cut-off item's box exactly on the cut.
+    """
     left, top, right, bottom = tile
     x1, y1, x2, y2 = box
-    margin = 4
-    return not (left > 0 and x1 < margin or top > 0 and y1 < margin or
-                right < width and x2 > right - left - margin or
-                bottom < height and y2 > bottom - top - margin)
+    margin_x = max(4, margin_fraction * (right - left))
+    margin_y = max(4, margin_fraction * (bottom - top))
+    return not (left > 0 and x1 < margin_x or top > 0 and y1 < margin_y or
+                right < width and x2 > right - left - margin_x or
+                bottom < height and y2 > bottom - top - margin_y)
 
 
 def _container_tiles(width: int, height: int) -> list[tuple[int, int, int, int]]:
@@ -564,9 +575,11 @@ def _deduplicate_container_boxes(
             same_axis = (right-left > bottom-top) == (pright-pleft > pbottom-ptop)
             comparable_width = max(min(right-left,bottom-top),min(pright-pleft,pbottom-ptop)) <= 1.5*max(1,min(narrow_x,narrow_y))
             # A weak scene-sized proposal must not swallow its stronger individual.
-            oversized = (max(area,other_area)>3*max(1,min(area,other_area)) and not comparable_width and
+            # Crop views also wrap one item plus background off-centre and under
+            # 3x its area, so neither size nor alignment is required here.
+            oversized = (not comparable_width and
                          (detection['confidence']<prior['confidence'] if area>other_area else prior['confidence']<detection['confidence']))
-            fragment = merge_fragments and aligned and (same_axis and comparable_width or oversized) and overlap / max(1, min(area, other_area)) >= .80
+            fragment = merge_fragments and (aligned and same_axis and comparable_width or oversized) and overlap / max(1, min(area, other_area)) >= .80
             iou = overlap / max(1, area + other_area - overlap)
             same_outline = not merge_fragments or same_axis and comparable_width and (aligned or iou>=.85)
             if (fragment or same_outline and iou >= threshold or
@@ -575,7 +588,13 @@ def _deduplicate_container_boxes(
                 # containing view instead of truncating the actual bottle to it.
                 if (fragment and same_axis and comparable_width and area > other_area*1.25 and detection['confidence'] >= .30
                         and overlap / max(1,other_area) >= .90):
-                    kept[index] = detection
+                    # Take the longer outline. If the classes disagree, take the
+                    # label from the full frame, which classifies more reliably
+                    # than crop views; failing that, from the stronger box.
+                    label = detection if prior.get('focused_view') and not detection.get('focused_view') else prior
+                    kept[index] = detection if label.get('class_name') == detection.get('class_name') else {
+                        **detection, **{key: label[key] for key in
+                                        ('class_id', 'class_name', 'confidence') if key in label}}
                 duplicate = True
                 break
         if not duplicate:
@@ -850,10 +869,42 @@ def _barcode_detail(image: Any, region: list[float] | None = None) -> dict[str, 
         barcodes.extend(decoded)
         if barcodes:
             break
+    if not barcodes:
+        barcodes = _enlarged_barcodes(image)
     for item in barcodes:
         item["bbox_xyxy"] = _expand_scan_strip(item["bbox_xyxy"], image.width, image.height)
     return {"frame_quality": _frame_quality(image), "barcodes": barcodes,
             "barcode_regions": [{"bbox_xyxy": _region_box(p)} for p in polygons] if not barcodes else []}
+
+
+# A crop this large already gives a barcode about 200 px, enough to read as is.
+DISTANT_CROP_MAX_SIDE = 1000
+
+
+def _enlarged_barcodes(image: Any) -> list[dict[str, Any]]:
+    """Retry a distant item whose bars are too thin to read or locate.
+
+    Bars about one pixel wide blur together; enlarging the whole crop gives
+    ZXing enough pixels per bar. Boxes are mapped back to the crop's pixels.
+    """
+    from PIL import Image
+    if max(image.size) >= DISTANT_CROP_MAX_SIDE:
+        return []
+    gray = image.convert("L")
+    for scale in (2, 3):
+        view = gray.resize((image.width * scale, image.height * scale), Image.Resampling.BICUBIC)
+        decoded = _decode_zxing(view)
+        if not decoded:
+            try:
+                import zxingcpp
+                decoded = _decode_zxing(view, binarizer=zxingcpp.Binarizer.FixedThreshold)
+            except ImportError:
+                return []
+        if decoded:
+            for item in decoded:
+                item["bbox_xyxy"] = [value / scale for value in item["bbox_xyxy"]]
+            return decoded
+    return []
 
 
 def _frame_quality(image: Any) -> dict[str, Any]:
@@ -1130,7 +1181,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="Bottle/can detector; default: the container model in configs/runtime-models.json")
     parser.add_argument("--device", default="0", help="GPU index such as 0, mps on Apple Silicon, or cpu")
     parser.add_argument("--confidence", type=float, default=0.10)
-    parser.add_argument("--bulk-imgsz", type=int, choices=(640, 960, 1280), default=DEFAULT_BULK_IMGSZ,
+    parser.add_argument("--bulk-imgsz", type=int, choices=BULK_IMGSZ_CHOICES, default=DEFAULT_BULK_IMGSZ,
                         help="Full-frame bulk detection resolution; larger inputs may improve small-object recall at a latency cost")
     parser.add_argument("--diagnostics", action="store_true",
                         help="Include per-stage candidate boxes and counts in detection responses and scan exports")
@@ -1162,7 +1213,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         diagnostics=args.diagnostics,
     )
     preview = MarkPreview(args.mark_weights, input_size=1280, rotated_fallback=True,
-                          device=args.device) if args.mark_weights else None
+                          split_fallback=True, device=args.device) if args.mark_weights else None
     if preview is not None and args.device == "mps":
         # Concurrent first-use execution of separate YOLO models crashed the
         # local Metal backend. Share the execution lock on this device; CPU

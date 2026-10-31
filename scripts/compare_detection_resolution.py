@@ -12,7 +12,7 @@ from statistics import median
 
 from PIL import Image
 
-from bcrs_vision.detector_app import UltralyticsDetector, manifest_weights
+from bcrs_vision.detector_app import BULK_IMGSZ_CHOICES, UltralyticsDetector, manifest_weights
 from evaluate_container_scanner import CLASSES, match_image
 
 
@@ -41,13 +41,19 @@ def read_truths(path: Path, size: tuple[int, int]) -> list:
     return truths
 
 
+def score(truths: list, detections: list[dict]) -> dict:
+    """match_image counts plus the truths no detection matched."""
+    matched = match_image(truths, detections)
+    return {**matched, "missed": len(truths) - matched["correct"]}
+
+
 def compare(images: Path, weights: Path, *, labels: Path | None = None,
             sizes=(960, 1280), mode="still", repeats=3, device="cpu") -> dict:
     paths = sorted(p for p in images.rglob("*") if p.is_file() and
                    p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"})
     if not paths:
         raise ValueError(f"No images found in {images}. Restore existing team photos first.")
-    if repeats < 1 or not sizes or any(size not in (640, 960, 1280) for size in sizes):
+    if repeats < 1 or not sizes or any(size not in BULK_IMGSZ_CHOICES for size in sizes):
         raise ValueError("Use positive repeats and resolutions 640, 960 or 1280")
     if mode not in ("still", "live-step"):
         raise ValueError("Mode must be still or live-step")
@@ -76,8 +82,8 @@ def compare(images: Path, weights: Path, *, labels: Path | None = None,
                    "detections": result["detections"], "diagnostics": result["diagnostics"]}
             if labels:
                 truths = read_truths(label_paths[path], dimensions)
-                row.update(truth=len(truths), **match_image(truths, result["detections"]))
-                row["stage_matches"] = {name: match_image(truths, boxes)
+                row.update(truth=len(truths), **score(truths, result["detections"]))
+                row["stage_matches"] = {name: score(truths, boxes)
                                         for name, boxes in result["diagnostics"]["stages"].items()}
             rows.append(row)
         summary = {"full_frame_imgsz": size, "images": len(rows),
@@ -102,7 +108,7 @@ def main() -> None:
     parser.add_argument("images", type=Path)
     parser.add_argument("--labels", type=Path, help="YOLO labels with paths matching the images directory")
     parser.add_argument("--weights", type=Path)
-    parser.add_argument("--sizes", type=int, nargs="+", choices=(640, 960, 1280), default=[960, 1280])
+    parser.add_argument("--sizes", type=int, nargs="+", choices=BULK_IMGSZ_CHOICES, default=[960, 1280])
     parser.add_argument("--mode", choices=("still", "live-step"), default="still")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--device", default="cpu")

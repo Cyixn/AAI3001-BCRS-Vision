@@ -35,9 +35,12 @@ test('loaded can condition model runs per item and reaches cards, batch and expo
  await s.run('launchDetail(tracks.items.get(2),{width:1000,height:1000},5,true)');
  assert.match(s.run('requests.find(url=>url.startsWith("/api/condition"))'),/metal_can/);
  assert.equal(s.run('cards.get(2).rows[4].name.textContent'),'Can shape');
- assert.equal(s.run('cards.get(2).rows[4].detail.textContent'),'95% crushed-shape confidence');
+ assert.equal(s.run('cards.get(2).rows[4].detail.textContent'),'Crushed or flattened. Check by hand');
  assert.equal(s.run('cards.get(2).damageValue.textContent'),'95%');
  assert.match(s.run('cards.get(2).damageNote.textContent'),/not damage severity/);
+ // A shape score is not damage, so it never takes the damage colours.
+ assert.equal(s.run('cards.get(2).damage.dataset.level'),'score');
+ assert.equal(s.run('cards.get(2).damageLabel.textContent'),'Crushed-shape confidence');
  assert.equal(s.run('tracks.items.get(1).condition'),null);
  assert.equal(s.run('tracks.items.get(2).condition.model'),'psu-can');
  s.run('addToBatch("test");let exported;URL.createObjectURL=blob=>{exported=blob;return "test";};exportScan();');
@@ -48,6 +51,19 @@ test('loaded can condition model runs per item and reaches cards, batch and expo
  assert.equal(report.items[1].crushed_shape_confidence_percent,95);
  assert.equal(report.items[1].damage,null);
  assert.equal(report.batch.items[1].crushed_shape_confidence_percent,95);
+ assert.equal(s.element('batch-list').children[0].children[0].children[2].dataset.level,'score');
+ // The caption separates a shape score from damage; a dash or a damage figure needs none.
+ const figure=i=>s.element('batch-list').children[i].children[0].children[2];
+ assert.equal(figure(0).children.length,1);assert.equal(figure(1).children.length,0);
+ // A measured damage figure takes the meter back, with the damage levels.
+ s.run('tracks.items.get(2).condition.damage_percent=45;render();');
+ assert.equal(s.run('cards.get(2).damageLabel.textContent'),'Damage');
+ assert.equal(s.run('cards.get(2).damageValue.textContent'),'45%');
+ assert.equal(s.run('cards.get(2).damage.dataset.level'),'heavy');
+ s.run('addToBatch("test");');
+ assert.equal(s.element('batch-list').children[0].children[0].children[2].dataset.level,'heavy');
+ assert.equal(figure(0).children.length,0);
+ s.run('delete tracks.items.get(2).condition.damage_percent;');
  s.run(`stillView=false;liveScanning=true;tracks.items.get(2).lastSeen=4000;`);
  s.advance(4000);s.run('render()');assert.equal(s.run('cards.get(2).damageBar.hidden'),true);
 });
@@ -86,6 +102,8 @@ test('camera guidance identifies actionable items and clears when they leave vie
  assert.equal(panel.hidden,false);
  assert.equal(panel.children.length,1);
  assert.equal(panel.children[0].textContent,'#01 · Turn the barcode toward the camera');
+ // The camera panel is the only live region, so a hint is announced once.
+ assert.equal(s.run("cards.get(1).guidance.getAttribute('role')"),null);
  const row=panel.children[0];s.run('render()');assert.equal(panel.children[0],row);
  s.run('tracks.update({width:1000,height:1000,detections:[]},0,true);render();');
  assert.equal(panel.children[0].textContent,'Place containers fully in view with space between them');
@@ -142,7 +160,7 @@ test('captured still retains condition while a superseded live detail finishes, 
  for(let i=0;i<8;i++)await Promise.resolve();
  assert.equal(s.run('tracks.items.get(1).condition.label'),'intact');assert.equal(s.run('stillView'),true);
  s.run('releaseOld()');await capture;assert.equal(s.run('tracks.items.get(1).condition.label'),'crushed');
- s.advance(10000);s.run('render()');assert.match(s.run('cards.get(1).rows[4].detail.textContent'),/90% crushed-shape confidence/);
+ s.advance(10000);s.run('render()');assert.equal(s.run('cards.get(1).rows[4].detail.textContent'),'Crushed or flattened. Check by hand');assert.equal(s.run('cards.get(1).damageValue.textContent'),'90%');
 });
 test('clear during still capture cannot repopulate tracks with a delayed detector response',async()=>{
  const s=scanner();await Promise.resolve();s.run(`fetch=async()=>{clearTracks();return {ok:true,json:async()=>(${JSON.stringify(frame)})}};`);

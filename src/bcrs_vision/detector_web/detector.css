@@ -364,11 +364,13 @@ h2 { font-size: 22px; font-weight: 500; letter-spacing: -.02em; line-height: 1.2
 .theme-switch[aria-checked="true"] .mb-star { opacity: 1; }
 
 /* Damage meter, top of each item card */
-.damage { padding: 2px 14px 12px; }
-.damage-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
-.damage-label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
-.damage-note { flex: 1; min-width: 0; font-size: 13px; color: var(--ink-3); }
-.damage-value { order: 3; font-size: 24px; font-weight: 500; letter-spacing: -.02em; line-height: 1.1; }
+.damage { padding: 2px 14px 12px; container-type: inline-size; }
+/* Label, note and value share one line on wide cards. On narrow ones the note
+   drops under the label, so a long label never squeezes it into a column. */
+.damage-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "label note value"; align-items: baseline; column-gap: 8px; }
+.damage-label { grid-area: label; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.damage-note { grid-area: note; font-size: 13px; color: var(--ink-3); }
+.damage-value { grid-area: value; font-size: 24px; font-weight: 500; letter-spacing: -.02em; line-height: 1.1; }
 .damage-bar { margin-top: 7px; height: 8px; border-radius: var(--pill); background: color-mix(in srgb, var(--ink) 9%, transparent); overflow: hidden; }
 .damage-fill { display: block; width: var(--damage, 0%); height: 100%; border-radius: inherit; background: var(--ink-3); transition: width .5s var(--ease), background-color .3s var(--ease); }
 .damage[data-level="none"] .damage-value, .damage[data-level="na"] .damage-value { color: var(--ink-3); }
@@ -376,6 +378,9 @@ h2 { font-size: 22px; font-weight: 500; letter-spacing: -.02em; line-height: 1.2
 .damage[data-level="some"] .damage-fill { background: var(--meter-some); }
 .damage[data-level="heavy"] .damage-fill { background: var(--meter-heavy); }
 .damage[data-level="some"] .damage-note { color: var(--butter-ink); }
+@container (max-width: 440px) {
+  .damage-top { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label value" "note note"; }
+}
 .damage[data-level="heavy"] .damage-note, .damage[data-level="heavy"] .damage-value { color: var(--rose-ink); }
 
 /* Register: tabs, summary, filters */
@@ -461,7 +466,7 @@ h2 { font-size: 22px; font-weight: 500; letter-spacing: -.02em; line-height: 1.2
 .batch-text .batch-source { color: var(--ink-3); }
 .batch-row[data-state="problem"] .batch-text small:not(.batch-source) { color: var(--rose-ink); }
 .batch-damage { min-width: 3.2ch; text-align: right; font-size: 17px; font-weight: 500; }
-.batch-score-label { display: block; max-width: 110px; font-size: 11px; line-height: 1.3; font-weight: 400; }
+.batch-score-label { display: block; max-width: 110px; font-size: 13px; line-height: 1.3; font-weight: 400; }
 .batch-damage[data-level="none"] { color: var(--ink-3); }
 .batch-damage[data-level="some"] { color: var(--butter-ink); }
 .batch-damage[data-level="heavy"] { color: var(--rose-ink); }
