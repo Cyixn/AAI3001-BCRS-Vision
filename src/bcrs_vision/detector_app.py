@@ -1187,6 +1187,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="Include per-stage candidate boxes and counts in detection responses and scan exports")
     parser.add_argument("--display-confidence", type=float, default=0.30,
                         help="Minimum displayed single-container score; batch count uses at least 0.30")
+    parser.add_argument("--host", default="127.0.0.1",
+                        help="Interface to listen on; use 0.0.0.0 only inside a hosted container")
     parser.add_argument("--port", type=int, default=8768)
     parser.add_argument("--product-catalog", type=Path, help="Optional photo-checked product-volume JSON catalog")
     parser.add_argument("--mark-weights", type=Path, help="BCRS mark detector; never establishes refund eligibility. "
@@ -1196,14 +1198,30 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--closeup-weights", type=Path, help="Experimental bottle/can classifier for containers held close to the camera")
     parser.add_argument("--can-condition-weights", type=Path,
                         help="Can-shape checkpoint; auto-loads the local PSU pilot if present")
+    parser.add_argument("--onnx", action="store_true",
+                        help="Run the container, mark and shape models from the best.onnx files written by "
+                        "scripts/export_onnx.py in ONNX Runtime (CPU only)")
+    parser.add_argument("--threads", type=int,
+                        help="CPU inference threads; default: the container's CPU quota when limited, else library defaults")
     args = parser.parse_args(argv)
     weights = args.weights or manifest_weights("container")
     args.mark_weights = args.mark_weights or manifest_weights("bcrs_mark")
     args.condition_weights = args.condition_weights or manifest_weights("bottle_shape_experimental")
     local_can_weights = REPO_ROOT / "runs/condition/psu-can-mobilenet-v1/best.pt"
     args.can_condition_weights = args.can_condition_weights or (local_can_weights if local_can_weights.is_file() else None)
+    from bcrs_vision.onnx_runtime import cpu_quota, limit_yolo_threads, onnx_weights
+    threads = args.threads or cpu_quota()
+    if threads:
+        import torch
+        torch.set_num_threads(threads)
+    if args.onnx:
+        if args.device != "cpu":
+            parser.error("--onnx runs on the CPU; pass --device cpu")
+        weights, args.mark_weights = onnx_weights(weights), onnx_weights(args.mark_weights)
     print(f"Container model: {weights}\nMark model: {args.mark_weights}\n"
-          f"Shape model: {args.condition_weights}\nCan shape model: {args.can_condition_weights or 'not loaded'}", flush=True)
+          f"Shape model: {args.condition_weights}{' (onnx)' if args.onnx else ''}\n"
+          f"Can shape model: {args.can_condition_weights or 'not loaded'}{' (onnx)' if args.onnx and args.can_condition_weights else ''}\n"
+          f"CPU threads: {threads or 'library default'}", flush=True)
     detector = UltralyticsDetector(
         weights,
         device=args.device,
@@ -1219,17 +1237,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         # local Metal backend. Share the execution lock on this device; CPU
         # image analysis and independent barcode requests remain parallel.
         preview.lock = detector._lock
+    if args.onnx and threads:
+        limit_yolo_threads(detector._model, weights, threads)
+        if preview is not None:
+            limit_yolo_threads(preview.model, args.mark_weights, threads)
     from bcrs_vision.condition_preview import ConditionPreview, ConditionModels
-    shape_models = [ConditionPreview(args.condition_weights)] if args.condition_weights else []
+    shape_models = [ConditionPreview(args.condition_weights, onnx=args.onnx,
+                                    threads=threads)] if args.condition_weights else []
     if args.can_condition_weights:
-        shape_models.append(ConditionPreview(args.can_condition_weights, container_class="metal_can"))
+        shape_models.append(ConditionPreview(args.can_condition_weights, onnx=args.onnx,
+                                             threads=threads, container_class="metal_can"))
     condition = ConditionModels(*shape_models) if shape_models else None
     from bcrs_vision.closeup_type import CloseupType
     closeup = CloseupType(args.closeup_weights) if args.closeup_weights else None
     handler = make_handler(detector, product_catalog=load_product_catalog(args.product_catalog),
                            mark_preview=preview, condition_preview=condition, closeup_type=closeup)
-    with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
-        print(f"Detector app: http://127.0.0.1:{server.server_port}", flush=True)
+    with ThreadingHTTPServer((args.host, args.port), handler) as server:
+        print(f"Detector app: http://{args.host}:{server.server_port}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

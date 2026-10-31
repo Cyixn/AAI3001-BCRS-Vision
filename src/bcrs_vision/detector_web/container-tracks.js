@@ -74,7 +74,10 @@ class ContainerTracks {
     this.nextId = 1;
     this.generation = 0;
   }
-  clear() { this.items.clear(); this.retired.clear(); this.generation++; }
+  clear() { this.items.clear(); this.retired.clear(); this.generation++; this.lastLiveAt=null; this.replyGapMs=0; }
+  // How long a live item stays "in view" between replies: 500 ms locally, longer
+  // when replies arrive slowly (a hosted CPU server), but at most half the expiry.
+  get currentMs() { return Math.min(this.absenceMs/2, Math.max(500, 1.5*(this.replyGapMs||0))); }
   expire(now) {
     for (const [id, t] of this.items) if (now - t.lastSeen > this.absenceMs) {
       const code = trackProduct(t).code;
@@ -97,7 +100,12 @@ class ContainerTracks {
     this.items.set(t.id, t);
   }
   update(result, now, still = false) {
-    if (!still) this.expire(now);
+    if (!still) {
+      const gap=this.lastLiveAt==null ? 0 : now-this.lastLiveAt;
+      if (gap>0 && gap<this.absenceMs) this.replyGapMs=this.replyGapMs ? this.replyGapMs*.7+gap*.3 : gap;
+      this.lastLiveAt=now;
+      this.expire(now);
+    }
     for (const t of this.items.values()) { t.seenInLatest=false; t.current=false; }
     const detections = distinctDetections(result.detections.map(d => normalizedDetection(d, result.width, result.height)));
     const pairs = [];
@@ -146,7 +154,7 @@ class ContainerTracks {
   }
   visible(now,still=false) {
     return [...this.items.values()].filter(t=>t.confirmed && (still || now-t.lastSeen<=this.absenceMs))
-      .map(t=>{t.current=Boolean(still ? t.seenInLatest : now-t.lastSeen<500); return t;});
+      .map(t=>{t.current=Boolean(still ? t.seenInLatest : now-t.lastSeen<this.currentMs); return t;});
   }
   snapshot(t) { return {id:t.id, generation:t.generation, version:++t.detailVersion, box:[...t.box]}; }
   ownsRegion(t, region) {

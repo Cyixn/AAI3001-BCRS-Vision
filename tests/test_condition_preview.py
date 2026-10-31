@@ -31,6 +31,21 @@ class ConditionTests(unittest.TestCase):
         self.assertEqual([o['label'] for o in result['observations']],['crushed','unclear'])
         self.assertEqual(result['scope'],'metal_can_shape_not_all_damage')
 
+    def test_onnx_can_uses_exported_logits_temperature_and_same_response_contract(self):
+        model = self.model([9, 0]); model.container_class = 'metal_can'
+        model.temperature = 2
+        class Session:
+            def run(self, outputs, inputs):
+                self.batch_shape = inputs['images'].shape
+                return [np.array([[0., 4.]], dtype=np.float32)]
+        model.session = Session()
+        result = model.predict(self.image(), [[0,0,1,1]], ['metal_can'])
+        item = result['observations'][0]
+        self.assertEqual(model.session.batch_shape, (1,3,192,192))
+        self.assertEqual(item['container_class'], 'metal_can')
+        self.assertEqual(item['label'], 'crushed')
+        self.assertAlmostEqual(item['probabilities']['crushed'], .880797, places=5)
+
     def model(self, logits):
         model = ConditionPreview.__new__(ConditionPreview)
         model.transform = condition_transform()

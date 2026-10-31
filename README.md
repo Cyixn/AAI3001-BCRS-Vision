@@ -86,6 +86,7 @@ tests/                   Automated tests
 - [Baseline detector training](docs/baseline-training.md)
 - [First detector experiment](docs/experiments/pilot50-yolo26n-baseline.md)
 - [Local detector application](docs/detector-app.md)
+- [Cloud deployment](docs/cloud-deployment.md)
 
 ## Data-tool quick start
 
