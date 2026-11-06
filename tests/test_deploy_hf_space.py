@@ -53,7 +53,7 @@ class StageTest(unittest.TestCase):
         self.assertIn("README.md", files)
         self.assertIn("configs/runtime-models.json", files)
         self.assertIn("src/bcrs_vision/detector_app.py", files)
-        self.assertIn("runs/detect/drive-v2-negatives-seed3002/weights/best.pt", files)
+        self.assertIn("runs/detect/mix25negreal-s-seed3003/weights/best.pt", files)
         self.assertNotIn(CAN_MODEL_PATH.as_posix(), files)
         self.assertFalse(any("__pycache__" in name or name.startswith(("data/", "tests/", "docs/"))
                              for name in files))
