@@ -50,11 +50,11 @@ class ResolutionComparisonTest(unittest.TestCase):
             self.assertNotIn('recall',report['runs'][0]['summary'])
             self.assertEqual(calls[-1][1],{'bulk':True,'fast':False})
 
-    def test_live_pixels_are_capped_but_still_pixels_are_preserved(self):
+    def test_live_and_still_pixels_are_capped_like_the_browser(self):
         with tempfile.TemporaryDirectory() as folder:
-            path=Path(folder)/'portrait.jpg';Image.new('RGB',(1200,2400)).save(path)
-            self.assertEqual(image_payload(path,'live-step')[1],(960,1920))
-            self.assertEqual(image_payload(path,'still')[1],(1200,2400))
+            path=Path(folder)/'portrait.jpg';Image.new('RGB',(1600,3200)).save(path)
+            self.assertEqual(image_payload(path,'live-step')[1],(640,1280))
+            self.assertEqual(image_payload(path,'still')[1],(1280,2560))
 
 
 if __name__=='__main__':

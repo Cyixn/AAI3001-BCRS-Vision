@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "configs/runtime-models.json"
 SPACE_FILES = ROOT / "deploy/huggingface"
 CAN_MODEL_PATH = Path("runs/condition/psu-can-mobilenet-v1/best.pt")
+PYTORCH_ROLES = {"box_type"}  # run in PyTorch on the Space, so they have no ONNX export
 
 
 def verified_models(manifest: Path = MANIFEST, root: Path = ROOT) -> list[Path]:
@@ -59,7 +60,9 @@ def stage(target: Path, root: Path = ROOT, onnx: bool = True,
     manifest = root / "configs/runtime-models.json"
     models = verified_models(manifest=manifest, root=root)
     # The Space runs with --onnx; the .pt files stay for class names and shape-model metadata.
-    required = [manifest, *models, *(onnx_exports(models) if onnx else [])]
+    roles = [m.get("role") for m in json.loads(manifest.read_text(encoding="utf-8"))["models"]]
+    exported = [path for path, role in zip(models, roles) if role not in PYTORCH_ROLES]
+    required = [manifest, *models, *(onnx_exports(exported) if onnx else [])]
     for path, relative in [(p, p.relative_to(root)) for p in required] + optional_models:
         (target / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, target / relative)

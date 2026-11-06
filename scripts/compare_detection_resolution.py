@@ -19,13 +19,12 @@ from evaluate_container_scanner import CLASSES, match_image
 def image_payload(path: Path, mode: str) -> tuple[bytes, tuple[int, int]]:
     with Image.open(path) as source:
         image = source.convert("RGB")
-        if mode == "live-step":
-            # Match the browser's 1920-edge/JPEG live upload; stills retain pixels.
-            image.thumbnail((1920, 1920))
-            buffer = io.BytesIO()
-            image.save(buffer, format="JPEG", quality=94)
-            return buffer.getvalue(), image.size
-        return path.read_bytes(), image.size
+        # Match the browser's uploads: live frames at a 1280 edge, stills at 2560.
+        edge, quality = (1280, 85) if mode == "live-step" else (2560, 90)
+        image.thumbnail((edge, edge))
+        buffer = io.BytesIO()
+        image.save(buffer, format="JPEG", quality=quality)
+        return buffer.getvalue(), image.size
 
 
 def read_truths(path: Path, size: tuple[int, int]) -> list:

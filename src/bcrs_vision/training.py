@@ -18,6 +18,7 @@ class TrainingConfig:
     batch: int = 8
     device: str = "0"
     workers: int = 4
+    cache: str = ""
     seed: int = 3001
     patience: int = 20
     project: Path = Path("runs/detect")
@@ -54,6 +55,7 @@ def train_detector(config: TrainingConfig) -> Path:
         batch=config.batch,
         device=config.device,
         workers=config.workers,
+        cache=config.cache or False,
         seed=config.seed,
         deterministic=True,
         patience=config.patience,
@@ -104,6 +106,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--batch", type=int, default=8)
     parser.add_argument("--device", default="0")
     parser.add_argument("--workers", type=int, default=4)
+    # "ram" keeps resized training images in memory instead of decoding them every epoch.
+    parser.add_argument("--cache", choices=["", "ram", "disk"], default="")
     parser.add_argument("--seed", type=int, default=3001)
     parser.add_argument("--patience", type=int, default=20)
     parser.add_argument("--project", type=Path, default=Path("runs/detect"))

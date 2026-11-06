@@ -44,7 +44,7 @@ class UltralyticsDetector:
 
     def __init__(self, weights: Path, *, device: str = "0", confidence: float = 0.10,
                  display_confidence: float = 0.10, bulk_imgsz: int = DEFAULT_BULK_IMGSZ,
-                 diagnostics: bool = False):
+                 diagnostics: bool = False, box_type: Path | None = None, still_views: bool = True):
         if not weights.is_file():
             raise FileNotFoundError(f"Detector weights not found: {weights}")
         if not 0 < confidence <= 1:
@@ -75,6 +75,14 @@ class UltralyticsDetector:
         self._display_confidence = display_confidence
         self._bulk_imgsz = bulk_imgsz
         self._diagnostics = diagnostics
+        # Optional per-box can/bottle check (box_type.py).
+        if box_type is not None:
+            from bcrs_vision.box_type import BoxType
+            self._box_type = BoxType(box_type)
+        else:
+            self._box_type = None
+        # False: full still scans skip the 38 discovery views; live frames keep their one view.
+        self._still_views = still_views
         self._lock = threading.Lock()
         self.model_name = weights.name
 
@@ -96,15 +104,16 @@ class UltralyticsDetector:
             raise ValueError("Image dimensions must be at least 16 by 16 pixels")
         if width * height > 50_000_000:
             raise ValueError("Image dimensions are too large")
-        discovery_views = _discovery_views(width, height) if bulk else []
+        discovery_views = _discovery_views(width, height) if bulk and (fast or self._still_views) else []
 
         started = time.perf_counter()
         stages = {} if self._diagnostics else None
         full_frame_imgsz = self._bulk_imgsz if bulk else 640
         def record_stage(name, boxes):
             if stages is not None:
-                stages[name] = [{key: item[key] for key in ("class_name", "confidence", "bbox_xyxy")}
-                                for item in boxes]
+                stages[name] = [{key: item[key] for key in ("class_name", "confidence", "bbox_xyxy",
+                                                            "search_view", "focused_view", "refined_view")
+                                 if key in item} for item in boxes]
         frame_analysis = _analyse_frame(image, fast=fast or bulk, boxes_only=fast and bulk)
         view_indices = {}
         with self._lock:
@@ -304,7 +313,7 @@ class UltralyticsDetector:
                                 "confidence": round(float(box.conf.item()), 6),
                                 "bbox_xyxy": coordinates,
                                 "appearance_hash": _average_hash(image.crop(coordinates)),
-                                "focused_view": True,
+                                "focused_view": True, "refined_view": True,
                                 **({"search_view": proposal["search_view"]} if "search_view" in proposal else {})})
                         if refined.boxes:
                             break
@@ -322,6 +331,11 @@ class UltralyticsDetector:
         # confidently found objects. This trades recall for fewer false boxes.
         display_floor = max(0.30, self._display_confidence) if bulk else self._display_confidence
         displayed = [item for item in displayed if item["confidence"] >= display_floor]
+        # Single mode only: in piles the check turns bottles into cans (balanced-retrain-2026-11-06.md).
+        if self._box_type is not None and displayed and not bulk:
+            from bcrs_vision.box_type import recheck_classes
+            probabilities = self._box_type.check(image, [d["bbox_xyxy"] for d in displayed])
+            displayed = recheck_classes(displayed, probabilities, self._box_type.threshold)
         record_stage("displayed", displayed)
 
         return {
@@ -346,6 +360,20 @@ def _box_iou(a: Sequence[float], b: Sequence[float]) -> float:
     overlap = max(0, min(a[2], b[2])-max(a[0], b[0])) * max(0, min(a[3], b[3])-max(a[1], b[1]))
     area = lambda x: max(0, x[2]-x[0]) * max(0, x[3]-x[1])
     return overlap / max(1, area(a)+area(b)-overlap)
+
+
+def _view_of(item: dict[str, Any]) -> tuple:
+    """Which model call produced a box: the full frame, a discovery view, or a native-crop recheck."""
+    if item.get("refined_view"):
+        return ("refined", item.get("search_view"))
+    if "search_view" in item:
+        return ("search", item["search_view"])
+    return ("focused",) if item.get("focused_view") else ("full",)
+
+
+def _view_support(detection: dict[str, Any], candidates: list[dict[str, Any]], min_iou: float = 0.3) -> int:
+    """Distinct views with a box of either class overlapping this one (its own view included)."""
+    return len({_view_of(c) for c in candidates if _box_iou(c["bbox_xyxy"], detection["bbox_xyxy"]) >= min_iou})
 
 
 def _complete_tile_box(box: list[float], tile: tuple[int, int, int, int],
@@ -1022,6 +1050,7 @@ def make_handler(
     mark_preview: MarkPreview | None = None,
     condition_preview=None,
     closeup_type=None,
+    bulk_detector: Detector | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     product_catalog = product_catalog or {}
     web = files("bcrs_vision").joinpath("detector_web")
@@ -1136,7 +1165,9 @@ def make_handler(
                         raise ValueError("Focus must be four ordered coordinates from 0 to 1")
                 if search is not None and focus is not None:
                     raise ValueError("Choose either a focus crop or a search view")
-                result = (detector.predict(image_bytes, fast=fast, bulk=True,
+                # Bulk stills may use their own detector; live frames keep one model so tracks stay consistent.
+                still_detector = bulk_detector if bulk_detector is not None and options.get("mode") != ["live"] else detector
+                result = (still_detector.predict(image_bytes, fast=fast, bulk=True,
                           **({"focus": focus} if focus else {}), **({"search": search} if search is not None else {})) if bulk
                           else detector.predict(image_bytes, fast=fast))
                 if test_mark:
@@ -1179,6 +1210,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--weights", type=Path,
                         help="Bottle/can detector; default: the container model in configs/runtime-models.json")
+    parser.add_argument("--bulk-weights", type=Path,
+                        help="Detector for bulk still scans, run without discovery views; "
+                        "default: the container_bulk model in configs/runtime-models.json")
+    parser.add_argument("--box-type", type=Path,
+                        help="Per-box can/bottle check for single-item mode (runs in PyTorch); "
+                        "default: the box_type model in configs/runtime-models.json")
     parser.add_argument("--device", default="0", help="GPU index such as 0, mps on Apple Silicon, or cpu")
     parser.add_argument("--confidence", type=float, default=0.10)
     parser.add_argument("--bulk-imgsz", type=int, choices=BULK_IMGSZ_CHOICES, default=DEFAULT_BULK_IMGSZ,
@@ -1205,6 +1242,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="CPU inference threads; default: the container's CPU quota when limited, else library defaults")
     args = parser.parse_args(argv)
     weights = args.weights or manifest_weights("container")
+    bulk_weights = args.bulk_weights or manifest_weights("container_bulk")
+    args.box_type = args.box_type or manifest_weights("box_type")
     args.mark_weights = args.mark_weights or manifest_weights("bcrs_mark")
     args.condition_weights = args.condition_weights or manifest_weights("bottle_shape_experimental")
     local_can_weights = REPO_ROOT / "runs/condition/psu-can-mobilenet-v1/best.pt"
@@ -1218,7 +1257,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.device != "cpu":
             parser.error("--onnx runs on the CPU; pass --device cpu")
         weights, args.mark_weights = onnx_weights(weights), onnx_weights(args.mark_weights)
-    print(f"Container model: {weights}\nMark model: {args.mark_weights}\n"
+        bulk_weights = onnx_weights(bulk_weights)
+    print(f"Container model: {weights}\nBulk still model: {bulk_weights}\nBox check: {args.box_type}\n"
+          f"Mark model: {args.mark_weights}\n"
           f"Shape model: {args.condition_weights}{' (onnx)' if args.onnx else ''}\n"
           f"Can shape model: {args.can_condition_weights or 'not loaded'}{' (onnx)' if args.onnx and args.can_condition_weights else ''}\n"
           f"CPU threads: {threads or 'library default'}", flush=True)
@@ -1229,6 +1270,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         display_confidence=args.display_confidence,
         bulk_imgsz=args.bulk_imgsz,
         diagnostics=args.diagnostics,
+        box_type=args.box_type,
+    )
+    # The check is left off here: in piles it turns bottles into cans (balanced-retrain-2026-11-06.md).
+    bulk_detector = UltralyticsDetector(
+        bulk_weights,
+        device=args.device,
+        confidence=args.confidence,
+        display_confidence=args.display_confidence,
+        bulk_imgsz=args.bulk_imgsz,
+        diagnostics=args.diagnostics,
+        still_views=False,
     )
     preview = MarkPreview(args.mark_weights, input_size=1280, rotated_fallback=True,
                           split_fallback=True, device=args.device) if args.mark_weights else None
@@ -1239,6 +1291,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         preview.lock = detector._lock
     if args.onnx and threads:
         limit_yolo_threads(detector._model, weights, threads)
+        limit_yolo_threads(bulk_detector._model, bulk_weights, threads)
         if preview is not None:
             limit_yolo_threads(preview.model, args.mark_weights, threads)
     from bcrs_vision.condition_preview import ConditionPreview, ConditionModels
@@ -1251,7 +1304,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     from bcrs_vision.closeup_type import CloseupType
     closeup = CloseupType(args.closeup_weights) if args.closeup_weights else None
     handler = make_handler(detector, product_catalog=load_product_catalog(args.product_catalog),
-                           mark_preview=preview, condition_preview=condition, closeup_type=closeup)
+                           mark_preview=preview, condition_preview=condition, closeup_type=closeup,
+                           bulk_detector=bulk_detector)
     with ThreadingHTTPServer((args.host, args.port), handler) as server:
         print(f"Detector app: http://{args.host}:{server.server_port}", flush=True)
         try:
