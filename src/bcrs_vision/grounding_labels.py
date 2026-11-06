@@ -67,6 +67,22 @@ def merge_duplicates(boxes: list[dict], iou_min: float = 0.7) -> list[dict]:
     return kept
 
 
+def draft_yolo_lines(boxes: list[dict], width: int, height: int) -> tuple[list[str], list[int]]:
+    """YOLO label lines for a multi-item draft, plus the line indices whose class is a guess.
+
+    Drafts are suggestions for a human to correct, never ground truth.
+    """
+    lines, unsure = [], []
+    for box in merge_duplicates(boxes):
+        x1, y1, x2, y2 = box["bbox_xyxy"]
+        if box["class_name"] is None:
+            unsure.append(len(lines))
+        category = 1 if box["class_name"] == "metal_can" else 0
+        lines.append(f"{category} {(x1 + x2) / 2 / width:.6f} {(y1 + y2) / 2 / height:.6f} "
+                     f"{(x2 - x1) / width:.6f} {(y2 - y1) / height:.6f}")
+    return lines, unsure
+
+
 def kaggle_records(manifest: dict, detections: dict[str, dict], test_hashes: set[str], images_root: Path,
                    per_class: int = 400, seed: int = 3001) -> tuple[list[dict], dict]:
     """Train-only records: one merged box whose phrase agrees with the Kaggle folder's type."""

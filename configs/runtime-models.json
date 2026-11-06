@@ -8,6 +8,18 @@
       "sha256": "fde3b4dc188dc77b20b9da2d7fce2844ff2a6b171fb1901f6cf9173cdc950d2c"
     },
     {
+      "role": "container_bulk",
+      "path": "runs/detect/mix25negreal-s-seed3003/weights/best.pt",
+      "size_bytes": 20300293,
+      "sha256": "8be5d27fa40ddd8d0019204beb0f3514779e819fc2f6b08f059e3847636f8175"
+    },
+    {
+      "role": "box_type",
+      "path": "runs/box_type/box-type-v3-detboxes/seed3002/best.pt",
+      "size_bytes": 17001557,
+      "sha256": "fb4837f58611de33d5d5f891db78d9135247253805a5d2db5d0375de956d7a2e"
+    },
+    {
       "role": "bcrs_mark",
       "path": "runs/detect/deposit-mark-oct1-v3-960/weights/best.pt",
       "size_bytes": 5417477,
@@ -15,9 +27,9 @@
     },
     {
       "role": "bottle_shape_experimental",
-      "path": "runs/condition/warp-mobilenet-v1/best.pt",
+      "path": "runs/condition/warp-mobilenet-v2/best.pt",
       "size_bytes": 6190249,
-      "sha256": "78fc35052221cbd4205ecda91a823aab5b7a5eaa2a53635a9cf2ebf532146c02"
+      "sha256": "852bc182ac2dc9f9b92addfb1159ccbb1ed5b835ae58d79c948a0eb27d0c7e8f"
     },
     {
       "role": "face_filter",

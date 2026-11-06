@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from bcrs_vision.detector_app import (
     DEFAULT_BULK_IMGSZ, UltralyticsDetector, _angled_barcode_views, _located_barcode_candidates, _unrotate_polygon, _complete_tile_box, _container_tiles, _analyse_frame, _average_hash, _barcode_matched_detections, _decode_zxing,
     _deduplicate_container_boxes, _exclude_face_boxes, _needs_rotated_view,
-    _barcode_detail, _discovery_views, _prefer_face_free_container, _select_refinement_crop, make_handler,
+    _barcode_detail, _discovery_views, _prefer_face_free_container, _view_support, _select_refinement_crop, make_handler,
     manifest_weights,
 )
 
@@ -21,6 +21,8 @@ def bare_detector():
     detector = UltralyticsDetector.__new__(UltralyticsDetector)
     detector._bulk_imgsz = DEFAULT_BULK_IMGSZ
     detector._diagnostics = False
+    detector._box_type = None
+    detector._still_views = True
     return detector
 
 
@@ -102,6 +104,97 @@ class BarcodeAssociationTests(unittest.TestCase):
         self.assertEqual(response['diagnostics']['full_frame_imgsz'],960)
         self.assertNotIn('diagnostics',ordinary)
         self.assertEqual(response['detections'],ordinary['detections'])
+
+    def still_with_box_in(self, calls_with_box, confidence, size=(1000, 700),
+                          still_views=True, **mode):
+        """Run a bulk still where the model finds one box only on the given call numbers (1 = full frame)."""
+        from unittest.mock import patch
+        from io import BytesIO
+        from PIL import Image
+        detector=bare_detector()
+        detector._confidence=.1;detector._display_confidence=.3;detector._diagnostics=True
+        detector._device='cpu';detector._face_detector=None;detector._lock=threading.Lock()
+        detector._still_views=still_views
+        def box(coords):
+            return SimpleNamespace(conf=SimpleNamespace(item=lambda:confidence),cls=SimpleNamespace(item=lambda:1),
+                                   xyxy=[SimpleNamespace(tolist=lambda:coords)])
+        calls=[]
+        def predict(**kwargs):
+            calls.append(kwargs)
+            w,h=kwargs['source'].size
+            # A first find at a fixed place; later finds fill the crop they are given.
+            coords=[100,100,300,600] if len(calls)==min(calls_with_box) else [10,10,w-10,h-10]
+            boxes=[box(coords)] if len(calls) in calls_with_box else []
+            return [SimpleNamespace(boxes=boxes,names={0:'plastic_bottle',1:'metal_can'})]
+        detector._model=SimpleNamespace(predict=predict)
+        payload=BytesIO();Image.new('RGB',size).save(payload,format='PNG')
+        with patch('bcrs_vision.detector_app._detect_faces',return_value=[]):
+            return detector.predict(payload.getvalue(),bulk=True,**mode), len(_discovery_views(*size))
+
+    def test_still_scan_without_views_runs_only_the_full_frame(self):
+        result,_=self.still_with_box_in({2},.8,still_views=False)  # call 2 would be discovery view 0
+        self.assertEqual(result['detections'],[])
+        self.assertEqual(result['search_views'],0)
+
+    def test_live_frames_keep_their_one_view_when_still_views_are_off(self):
+        result,_=self.still_with_box_in({2},.8,still_views=False,fast=True,search=0)
+        self.assertEqual(len(result['detections']),1)
+
+    def test_diagnostics_keep_the_view_that_made_each_candidate(self):
+        result,_=self.still_with_box_in({2},.8)  # call 2 is discovery view 0
+        candidate=result['diagnostics']['stages']['mapped_candidates'][0]
+        self.assertEqual((candidate['search_view'],candidate['focused_view']),(0,True))
+
+    def test_diagnostics_mark_boxes_from_the_native_crop_recheck(self):
+        views=len(_discovery_views(1000,700))
+        result,_=self.still_with_box_in({2,2+views},.4)  # view 0, then its proposal's recheck
+        refined=[d for d in result['diagnostics']['stages']['refined'] if d.get('refined_view')]
+        self.assertEqual(len(refined),1)
+        self.assertEqual(refined[0]['search_view'],0)
+
+    def test_view_support_counts_distinct_views_that_saw_the_item(self):
+        item=[100,100,200,400]
+        candidates=[{'bbox_xyxy':item},                                              # full frame
+                    {'bbox_xyxy':[105,100,200,400],'focused_view':True,'search_view':3},
+                    {'bbox_xyxy':[100,110,200,410],'focused_view':True,'search_view':3},  # same view again
+                    {'bbox_xyxy':[100,100,200,390],'focused_view':True,'search_view':3,'refined_view':True},
+                    {'bbox_xyxy':[500,100,600,400],'focused_view':True,'search_view':4}]  # elsewhere
+        self.assertEqual(_view_support({'bbox_xyxy':item},candidates),3)
+        self.assertEqual(_view_support({'bbox_xyxy':[500,100,600,400]},candidates),1)
+
+    def checked_scan(self, **mode):
+        """One scan where the model always finds a bottle and the box check calls everything a can."""
+        from unittest.mock import patch
+        from io import BytesIO
+        from PIL import Image
+        detector=bare_detector()
+        detector._confidence=.1;detector._display_confidence=.3;detector._device='cpu'
+        detector._face_detector=None;detector._lock=threading.Lock()
+        box=SimpleNamespace(conf=SimpleNamespace(item=lambda:.9),cls=SimpleNamespace(item=lambda:0),
+                            xyxy=[SimpleNamespace(tolist=lambda:[100,100,200,400])])
+        detector._model=SimpleNamespace(predict=lambda **kw:[SimpleNamespace(boxes=[box],names={0:'plastic_bottle',1:'metal_can'})])
+        checked=[]
+        class AllCans:
+            threshold=.5
+            def check(self,image,boxes):
+                checked.append(boxes)
+                return [{'plastic_bottle':.1,'metal_can':.85,'other':.05} for _ in boxes]
+        detector._box_type=AllCans()
+        payload=BytesIO();Image.new('RGB',(1000,700)).save(payload,format='PNG')
+        with patch('bcrs_vision.detector_app._detect_faces',return_value=[]):
+            return detector.predict(payload.getvalue(),**mode),checked
+
+    def test_box_check_relabels_single_item_boxes(self):
+        result,checked=self.checked_scan()
+        self.assertEqual(checked,[[[100,100,200,400]]])
+        found=result['detections'][0]
+        self.assertEqual((found['class_name'],found['class_id'],found['detector_class_name']),('metal_can',1,'plastic_bottle'))
+
+    def test_box_check_is_skipped_in_bulk_scans_where_it_mislabels_piles(self):
+        for mode in ({'bulk':True},{'bulk':True,'fast':True}):
+            result,checked=self.checked_scan(**mode)
+            self.assertEqual(checked,[],mode)
+            self.assertEqual(result['detections'][0]['class_name'],'plastic_bottle')
 
     def test_invalid_bulk_resolution_is_rejected_before_loading_model(self):
         with self.assertRaisesRegex(ValueError,'bulk_imgsz'):
@@ -781,6 +874,27 @@ class DetectorAppTests(unittest.TestCase):
                 urlopen(bad)
             self.assertEqual(caught.exception.code,400)
 
+    def test_bulk_stills_go_to_the_bulk_detector_and_everything_else_stays(self):
+        bulk = FakeDetector()
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.detector, bulk_detector=bulk))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        def send(query):
+            for d in (self.detector, bulk):
+                d.last_image = None
+            with urlopen(Request(base + "/api/detect" + query, data=b"img", headers={"Content-Type": "image/jpeg"})) as r:
+                json.load(r)
+            return [name for name, d in (("main", self.detector), ("bulk", bulk)) if d.last_image]
+        try:
+            self.assertEqual(send("?batch=1"), ["bulk"])
+            self.assertTrue(bulk.last_bulk)
+            self.assertEqual(send(""), ["main"])
+            self.assertEqual(send("?mode=live&batch=1&search=0"), ["main"])
+            self.assertEqual(send("?mode=live&batch=1&recover=1"), ["main"])
+        finally:
+            server.shutdown(); server.server_close(); thread.join(timeout=2)
+
     def test_periodic_live_recovery_uses_the_full_bulk_path(self):
         request = Request(self.base + "/api/detect?mode=live&batch=1&recover=1",
                           data=b"fake jpeg bytes", headers={"Content-Type": "image/jpeg"})
@@ -1088,8 +1202,27 @@ class DefaultWeightsTest(unittest.TestCase):
                          {'onnx':True,'threads':2,'container_class':'metal_can'})
         self.assertEqual(handler.call_args.kwargs['condition_preview'].supported_classes,
                          ['plastic_bottle','metal_can'])
-        self.assertEqual(limit.call_count,2)
+        self.assertEqual(limit.call_count,3)  # container, bulk container, mark
         self.assertEqual(http.call_args.args[0],('0.0.0.0',7860))
+
+    def test_startup_loads_the_box_check_for_single_mode_and_a_viewless_bulk_detector(self):
+        from unittest.mock import Mock, patch
+        from bcrs_vision.detector_app import main
+        server = Mock(); server.__enter__ = Mock(return_value=server)
+        server.__exit__ = Mock(return_value=False)
+        server.serve_forever.side_effect = KeyboardInterrupt
+        server.server_port = 7860
+        single, bulk = Mock(name='single'), Mock(name='bulk')
+        with patch('bcrs_vision.detector_app.UltralyticsDetector', side_effect=[single, bulk]) as built,              patch('bcrs_vision.detector_app.MarkPreview'),              patch('bcrs_vision.condition_preview.ConditionPreview'),              patch('bcrs_vision.onnx_runtime.onnx_weights', side_effect=lambda p:p.with_suffix('.onnx')),              patch('bcrs_vision.onnx_runtime.limit_yolo_threads') as limit,              patch('torch.set_num_threads'),              patch('bcrs_vision.detector_app.make_handler') as handler,              patch('bcrs_vision.detector_app.ThreadingHTTPServer', return_value=server):
+            main(['--device','cpu','--onnx','--threads','2'])
+        (single_args, single_kw), (bulk_args, bulk_kw) = built.call_args_list
+        self.assertEqual(single_args[0], manifest_weights('container').with_suffix('.onnx'))
+        self.assertEqual(single_kw['box_type'], manifest_weights('box_type'))  # PyTorch, no ONNX copy
+        self.assertEqual(bulk_args[0], manifest_weights('container_bulk').with_suffix('.onnx'))
+        self.assertFalse(bulk_kw['still_views'])
+        self.assertIsNone(bulk_kw.get('box_type'))
+        self.assertIs(handler.call_args.kwargs['bulk_detector'], bulk)
+        self.assertIn(bulk._model, [c.args[0] for c in limit.call_args_list])
 
     def test_default_weights_come_from_the_runtime_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1102,7 +1235,7 @@ class DefaultWeightsTest(unittest.TestCase):
             self.assertEqual(manifest_weights("bcrs_mark", root), root / "runs/mark.pt")
 
     def test_repository_manifest_points_at_files_that_exist(self):
-        for role in ("container", "bcrs_mark", "bottle_shape_experimental"):
+        for role in ("container", "container_bulk", "box_type", "bcrs_mark", "bottle_shape_experimental"):
             self.assertTrue(manifest_weights(role).is_file(), role)
 
 

@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from build_container_multi_dataset import alpha_box, build, overlap_ok, read_boxes, yolo_line
+from build_container_multi_dataset import alpha_box, build, build_single_scenes, overlap_ok, read_boxes, yolo_line
 
 
 def make_photo(path, colour, box):
@@ -72,6 +72,45 @@ class MultiDatasetTest(unittest.TestCase):
                         self.assertTrue(all(0 <= v <= 1 for v in values), line)
             with self.assertRaises(FileExistsError):
                 build(source, frames, output, {'train': 1, 'val': 1, 'test': 1}, seed=1)
+
+
+class SingleScenesTest(unittest.TestCase):
+    def make(self, root):
+        images, labels, frames = root / 'images', root / 'labels', root / 'frames'
+        for folder in (images, labels, frames):
+            folder.mkdir()
+        for name, colour, category in (('B1', (20, 60, 200), 0), ('B2', (30, 160, 60), 0), ('C1', (200, 30, 30), 1)):
+            make_photo(images / f'{name}.jpg', colour, (150, 60, 230, 260))
+            (labels / f'{name}.txt').write_text(yolo_line(category, [150, 60, 230, 260], 400, 300) + '\n')
+        frame_paths = []
+        for index in range(2):
+            frame_paths.append(frames / f'f{index}.jpg')
+            Image.new('RGB', (640, 480), (80, 80, 80)).save(frame_paths[-1])
+        return images, labels, frame_paths
+
+    def test_each_item_is_pasted_once_with_its_own_class(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            images, labels, frames = self.make(root)
+            rows = build_single_scenes(images, labels, frames, root / 'out_images', root / 'out_labels', seed=1)
+            self.assertEqual(sorted(row['item'] for row in rows), ['B1.jpg', 'B2.jpg', 'C1.jpg'])
+            for row in rows:
+                lines = (root / 'out_labels' / row['image'].replace('.jpg', '.txt')).read_text().splitlines()
+                self.assertEqual(len(lines), 1)
+                category, *values = lines[0].split()
+                self.assertEqual(category, '1' if row['item'].startswith('C') else '0')
+                self.assertTrue(all(0 <= float(v) <= 1 for v in values), lines[0])
+                self.assertTrue(row['background'].startswith('frames/'), row)
+
+    def test_same_seed_gives_the_same_scenes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            images, labels, frames = self.make(root)
+            first = build_single_scenes(images, labels, frames, root / 'a_img', root / 'a_lab', seed=4)
+            second = build_single_scenes(images, labels, frames, root / 'b_img', root / 'b_lab', seed=4)
+            self.assertEqual(first, second)
+            self.assertEqual([p.read_text() for p in sorted((root / 'a_lab').iterdir())],
+                             [p.read_text() for p in sorted((root / 'b_lab').iterdir())])
 
 
 if __name__ == '__main__':

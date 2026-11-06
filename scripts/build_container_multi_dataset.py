@@ -206,6 +206,33 @@ def build_scene(background: dict, pool: list[dict], cutouts: dict, rng: random.R
     return canvas, list(zip(categories, boxes)), sources
 
 
+def build_single_scenes(images: Path, labels: Path, frames: list[Path], out_images: Path, out_labels: Path,
+                        seed: int) -> list[dict]:
+    """Paste every one-item photo's container once onto an empty frame: a synthetic twin of a real set."""
+    rng = random.Random(seed)
+    out_images.mkdir(parents=True, exist_ok=True)
+    out_labels.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for index, label in enumerate(sorted(labels.glob("*.txt"))):
+        path = next(images / f"{label.stem}{s}" for s in (".jpg", ".jpeg", ".png") if (images / f"{label.stem}{s}").is_file())
+        with Image.open(path) as image:
+            small, scale = shrink(image.convert("RGB"), 1600)
+            [(category, box)] = read_boxes(label, *image.size)
+        item = {"path": path, "category": category}
+        cutouts = {path: cut_out(small, [v * scale for v in box])}
+        placed = []
+        while len(placed) != 1:  # retry if the drawn size did not fit the frame
+            frame = rng.choice(frames)
+            canvas, placed, _ = build_scene({"path": frame}, [item], cutouts, rng)
+        name = f"SINGLE-test-{index:05d}"
+        canvas.save(out_images / f"{name}.jpg", quality=rng.randint(85, 95))
+        (out_labels / f"{name}.txt").write_text(yolo_line(*placed[0], canvas.width, canvas.height) + "\n",
+                                                encoding="utf-8")
+        rows.append({"image": f"{name}.jpg", "item": path.name, "cutout": cutouts[path][1],
+                     "background": f"{frame.parent.name}/{frame.name}"})
+    return rows
+
+
 def link_split(source: Path, output: Path, split: str) -> int:
     count = 0
     for folder, suffix in (("images", None), ("labels", ".txt")):

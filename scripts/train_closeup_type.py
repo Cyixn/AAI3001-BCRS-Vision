@@ -16,7 +16,7 @@ import torch
 from torch.utils.data import DataLoader, WeightedRandomSampler
 
 from bcrs_vision.closeup_data import BoxRecord, CloseupDataset, public_records, split_fold
-from bcrs_vision.closeup_type import CENTRE_FRACTION, CLASSES, INPUT_SIZE, THRESHOLD, closeup_model, closeup_transform, fit_temperature
+from bcrs_vision.closeup_type import CENTRE_FRACTION, CLASSES, INPUT_SIZE, THRESHOLD, centre_crop, closeup_model, closeup_transform, fit_temperature
 
 SEED = 3001
 
@@ -97,13 +97,13 @@ def metrics(logits, targets, temperature=1.0, threshold=THRESHOLD):
 
 
 def raw_box_tensors(records, root):
-    """Test boxes without close-up simulation: the box itself, resized (no augmentation)."""
+    """Test boxes without close-up simulation: the box's centre square, like the scanner (no augmentation)."""
     from PIL import Image
     transform = closeup_transform()
     images, labels = [], []
     for r in records:
         with Image.open(Path(root) / r.image_path) as image:
-            crop = image.convert("RGB").crop(tuple(round(v) for v in r.bbox_xyxy)).resize((INPUT_SIZE, INPUT_SIZE))
+            crop = centre_crop(image.convert("RGB").crop(tuple(round(v) for v in r.bbox_xyxy)), fraction=1.0)
         images.append(transform(crop)); labels.append(CLASSES.index(r.label))
     return [(torch.stack(images), torch.tensor(labels))]
 

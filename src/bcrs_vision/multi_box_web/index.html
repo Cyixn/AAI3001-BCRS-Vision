@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCRS Vision · Multi-item labels</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top"><div><span class="brand">BCRS Vision</span><span class="tag">MULTI-ITEM LABELS</span></div><span id="progress">Loading…</span></header>
+  <main>
+    <aside class="queue-panel">
+      <h1>Correct draft boxes</h1>
+      <p>Boxes are Grounding DINO drafts. Fix every box and class, add missed items, then save. Test photos come first.</p>
+      <label for="filter">Show</label>
+      <select id="filter"><option value="draft">To check</option><option value="all">All photos</option><option value="checked">Checked</option><option value="skip">Skipped</option></select>
+      <div id="queue" class="queue"></div>
+    </aside>
+    <section class="editor-panel">
+      <div class="heading">
+        <div><p class="eyebrow" id="split-name">SELECT A PHOTO</p><h2 id="filename">—</h2></div>
+        <span id="status" class="status">—</span>
+      </div>
+      <div class="toolbar" id="toolbar" hidden>
+        <div class="segmented" role="group" aria-label="Class for new or selected box">
+          <button type="button" data-class="plastic_bottle" class="cls bottle">Bottle <kbd>B</kbd></button>
+          <button type="button" data-class="metal_can" class="cls can">Can <kbd>C</kbd></button>
+        </div>
+        <button type="button" id="delete-box">Delete box <kbd>Del</kbd></button>
+        <button type="button" id="undo">Undo <kbd>Ctrl Z</kbd></button>
+        <button type="button" id="toggle-boxes">Hide boxes <kbd>H</kbd></button>
+        <label class="zoom">Zoom <select id="zoom"><option value="1">Fit</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option></select></label>
+      </div>
+      <p id="hint" class="hint">Choose a photo on the left to begin.</p>
+      <div class="image-scroll" id="scroll"><div id="frame" class="image-frame"><img id="photo" alt="Multi-item photo being labelled"><div id="draw" class="draw-box" hidden></div></div></div>
+      <div id="editor" class="editor" hidden>
+        <div class="box-list-head"><strong id="box-count">0 boxes</strong><span class="legend"><i class="swatch bottle"></i>bottle <i class="swatch can"></i>can <i class="swatch guess"></i>class guessed by draft</span></div>
+        <ol id="box-list" class="box-list"></ol>
+        <label class="notes-label">Note for the team<textarea id="note" rows="2" placeholder="Example: two cans fully hidden behind the bottle at the back"></textarea></label>
+        <div class="actions"><button id="skip" class="secondary" type="button">Skip unusable photo</button><button id="save" class="primary" type="button">Save checked &amp; next <kbd>Enter</kbd></button></div>
+        <p id="message" aria-live="polite"></p>
+      </div>
+      <p class="footnote">Label every bottle and can you can see, including partly hidden ones, with a box around the visible part. Saved photos go to the reviewed folder; the drafts are never changed. Skipped photos are left out of the test set.</p>
+    </section>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>

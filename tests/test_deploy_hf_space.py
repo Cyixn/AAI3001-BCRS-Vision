@@ -76,6 +76,23 @@ class StageTest(unittest.TestCase):
             self.assertEqual((target / CAN_MODEL_PATH.with_suffix('.onnx')).read_bytes(), b'can export')
             exports.assert_any_call([can])
 
+    def test_box_check_runs_in_pytorch_so_only_detectors_need_an_onnx_export(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'configs').mkdir()
+            (root / 'src/bcrs_vision').mkdir(parents=True)
+            entries = []
+            for role, name in (('container', 'det.pt'), ('box_type', 'check.pt')):
+                (root / name).write_bytes(name.encode())
+                entries.append({'role': role, 'path': name, 'sha256': hashlib.sha256(name.encode()).hexdigest()})
+            (root / 'det.onnx').write_bytes(b'export')
+            (root / 'configs/runtime-models.json').write_text(json.dumps({'models': entries}))
+            target = root / 'stage'; target.mkdir()
+            files = stage(target, root=root)
+        self.assertIn('check.pt', files)
+        self.assertIn('det.onnx', files)
+        self.assertNotIn('check.onnx', files)
+
     def test_optional_can_without_export_fails_before_staging(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder); can = root / 'can.pt'; can.write_bytes(b'can')

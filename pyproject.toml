@@ -26,4 +26,4 @@ bcrs-mark-preview = "bcrs_vision.mark_preview:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-bcrs_vision = ["web/*", "detector_web/*", "annotation_web/*", "mark_review_web/*", "mark_preview_web/*", "models/*.onnx", "models/*LICENSE.txt", "product_catalog.json"]
+bcrs_vision = ["web/*", "detector_web/*", "annotation_web/*", "multi_box_web/*","mark_review_web/*", "mark_preview_web/*", "models/*.onnx", "models/*LICENSE.txt", "product_catalog.json"]

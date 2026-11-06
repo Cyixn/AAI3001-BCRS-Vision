@@ -30,7 +30,11 @@ class Crops(Dataset):
         return len(self.records)
 
     def __getitem__(self, i):
-        image = ImageOps.pad(self.images[i], (INPUT_SIZE, INPUT_SIZE), color=(128, 128, 128))
+        image = self.images[i]
+        # Same deterministic sideways alignment as condition inference, for every split.
+        if image.width > 1.2 * image.height:
+            image = image.rotate(90, expand=True)
+        image = ImageOps.pad(image, (INPUT_SIZE, INPUT_SIZE), color=(128, 128, 128))
         if self.training:
             image = image.rotate(random.choice((0, 90, 180, 270)))
             image = self.augment(image)

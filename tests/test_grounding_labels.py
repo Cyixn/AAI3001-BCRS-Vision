@@ -105,3 +105,16 @@ class CropTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DraftLabelTest(unittest.TestCase):
+    def test_draft_lines_merge_duplicates_and_normalise(self):
+        from bcrs_vision.grounding_labels import draft_yolo_lines
+        boxes = [{"bbox_xyxy": [0, 0, 10, 20], "class_name": "metal_can", "score": 0.9},
+                 {"bbox_xyxy": [0, 0, 10, 19], "class_name": "plastic_bottle", "score": 0.5},  # same item
+                 {"bbox_xyxy": [50, 0, 70, 40], "class_name": None, "score": 0.4}]
+        lines, unsure = draft_yolo_lines(boxes, width=100, height=40)
+        self.assertEqual(lines, ["1 0.050000 0.250000 0.100000 0.500000",
+                                 "0 0.600000 0.500000 0.200000 1.000000"])
+        # A phrase naming neither or both classes becomes a bottle draft, flagged for review.
+        self.assertEqual(unsure, [1])

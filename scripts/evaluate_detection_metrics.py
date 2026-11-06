@@ -56,7 +56,48 @@ def match_boxes(truths: list, preds: list, conf: float, iou_thr: float = 0.5) ->
             continue
         fn[truth_cls] += 1
         wrong_class += any(cls != truth_cls and iou(box, truth_box) >= iou_thr for cls, _, box in kept)
-    return {"tp": tp, "fp": fp, "fn": fn, "ious": ious, "wrong_class": wrong_class}
+    return {"tp": tp, "fp": fp, "fn": fn, "ious": ious, "wrong_class": wrong_class,
+            "either_class_tp": either_class_tp(truths, kept, iou_thr)}
+
+
+def either_class_tp(truths: list, kept: list, iou_thr: float = 0.5) -> int:
+    """Items boxed at IoU >= iou_thr by a box of any class; each box finds one item at most."""
+    found, used = 0, set()
+    for _, truth_box in truths:
+        choices = [(iou(box, truth_box), index) for index, (_, _, box) in enumerate(kept) if index not in used]
+        best = max(choices, default=(0.0, None))
+        if best[0] >= iou_thr:
+            used.add(best[1])
+            found += 1
+    return found
+
+
+def wilson(successes: int, trials: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson score interval for a proportion."""
+    if trials == 0:
+        return 0.0, 1.0
+    p = successes / trials
+    centre = (p + z * z / (2 * trials)) / (1 + z * z / trials)
+    half = z * (p * (1 - p) / trials + z * z / (4 * trials * trials)) ** 0.5 / (1 + z * z / trials)
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+
+def bootstrap_f1(images: list[dict], conf: float, resamples: int = 1000, seed: int = 3001) -> tuple[float, float]:
+    """95% percentile interval for F1, resampling whole images (items in one photo are not independent)."""
+    import random
+
+    counts = [match_boxes(image["truths"], image["preds"], conf) for image in images]
+    counts = [(sum(c["tp"]), sum(c["fp"]), sum(c["fn"])) for c in counts]
+    rng = random.Random(seed)
+    scores = []
+    for _ in range(resamples):
+        tp = fp = fn = 0
+        for _ in counts:
+            a, b, c = counts[rng.randrange(len(counts))]
+            tp, fp, fn = tp + a, fp + b, fn + c
+        scores.append(2 * tp / (2 * tp + fp + fn) if tp + fp + fn else 1.0)
+    scores.sort()
+    return scores[int(0.025 * (resamples - 1))], scores[int(0.975 * (resamples - 1))]
 
 
 def summarise(tp: int, fp: int, fn: int, ious: list[float]) -> dict:
@@ -73,17 +114,22 @@ def summarise(tp: int, fp: int, fn: int, ious: list[float]) -> dict:
 def score_split(images: list[dict], conf: float) -> dict:
     """Sum matches over images, overall and per class."""
     totals = {"tp": [0, 0], "fp": [0, 0], "fn": [0, 0]}
-    ious, wrong, images_with_fp, exact = [], 0, 0, 0
+    ious, wrong, either, images_with_fp, exact = [], 0, 0, 0, 0
     for image in images:
         result = match_boxes(image["truths"], image["preds"], conf)
         for key in totals:
             totals[key] = [a + b for a, b in zip(totals[key], result[key])]
         ious += result["ious"]
         wrong += result["wrong_class"]
+        either += result["either_class_tp"]
         images_with_fp += sum(result["fp"]) > 0
         exact += sum(result["fp"]) == 0 and sum(result["fn"]) == 0
-    overall = summarise(sum(totals["tp"]), sum(totals["fp"]), sum(totals["fn"]), ious)
-    overall.update(wrong_class=wrong, images_with_fp=images_with_fp, exact_images=exact)
+    tp, fn = sum(totals["tp"]), sum(totals["fn"])
+    overall = summarise(tp, sum(totals["fp"]), fn, ious)
+    overall.update(wrong_class=wrong, images_with_fp=images_with_fp, exact_images=exact,
+                   recall_ci95=list(wilson(tp, tp + fn)),
+                   either_class_recall=either / (tp + fn) if tp + fn else 0.0,
+                   either_class_recall_ci95=list(wilson(either, tp + fn)))
     per_class = {name: summarise(totals["tp"][i], totals["fp"][i], totals["fn"][i], [])
                  for i, name in enumerate(CLASSES)}
     for stats in per_class.values():
@@ -91,11 +137,93 @@ def score_split(images: list[dict], conf: float) -> dict:
     return {"conf": conf, "overall": overall, "per_class": per_class}
 
 
-def read_split(images_dir: Path, labels_dir: Path | None) -> list[tuple[Path, list]]:
+def recheck_preds(preds: list, probabilities: list[dict], threshold: float) -> list:
+    """Apply the per-box can/bottle check (box_type.recheck_classes) to (class, conf, xyxy) tuples."""
+    from bcrs_vision.box_type import recheck_classes
+
+    detections = [{"class_id": c, "class_name": CLASSES[c], "confidence": s, "bbox_xyxy": b} for c, s, b in preds]
+    return [(d["class_id"], d["confidence"], d["bbox_xyxy"])
+            for d in recheck_classes(detections, probabilities, threshold)]
+
+
+def average_precision(images: list[dict], cls: int, iou_thr: float = 0.5) -> float:
+    """AP at IoU iou_thr for one class, all-point interpolation (VOC 2010+), greedy per image."""
+    ranked = []
+    total = 0
+    for image_index, image in enumerate(images):
+        total += sum(t[0] == cls for t in image["truths"])
+        ranked += [(s, image_index, b) for c, s, b in image["preds"] if c == cls]
+    if total == 0:
+        return 0.0
+    ranked.sort(key=lambda r: -r[0])
+    matched: set = set()
+    hits = []
+    for _, image_index, box in ranked:
+        best, best_iou = None, iou_thr
+        for truth_index, (truth_cls, truth_box) in enumerate(images[image_index]["truths"]):
+            key = (image_index, truth_index)
+            if truth_cls == cls and key not in matched and iou(box, truth_box) >= best_iou:
+                best, best_iou = key, iou(box, truth_box)
+        if best is not None:
+            matched.add(best)
+        hits.append(best is not None)
+    precisions, recalls, tp = [], [], 0
+    for rank, hit in enumerate(hits, 1):
+        tp += hit
+        precisions.append(tp / rank)
+        recalls.append(tp / total)
+    ap, previous_recall = 0.0, 0.0
+    for i, recall in enumerate(recalls):
+        if recall > previous_recall:
+            ap += (recall - previous_recall) * max(precisions[i:])
+            previous_recall = recall
+    return ap
+
+
+def _operating(key: str):
+    return lambda split: split["operating"]["overall"].get(key)
+
+
+DEFAULT_SEED_METRICS = {
+    "f1": _operating("f1"), "recall": _operating("recall"), "either_class_recall": _operating("either_class_recall"),
+    "map50_95": lambda split: split["ultralytics"]["nms_iou0.7 (app default)"]["map50_95"]}
+
+
+def seed_table(report: dict, recipes: dict[str, list[str]], metrics: dict | None = None) -> dict:
+    """Median, range and values over the seeds of each recipe, per split and metric.
+
+    metrics maps a name to a reader of one split entry; a metric missing for any seed is left out.
+    """
+    metrics = metrics or DEFAULT_SEED_METRICS
+    table = {}
+    for recipe, labels in recipes.items():
+        entries = [report["models"][label]["splits"] for label in labels]
+        table[recipe] = {}
+        for split in entries[0]:
+            table[recipe][split] = {}
+            for name, read in metrics.items():
+                try:
+                    values = [read(e[split]) for e in entries]
+                except KeyError:
+                    continue
+                if any(v is None for v in values):
+                    continue
+                table[recipe][split][name] = {"median": sorted(values)[len(values) // 2], "min": min(values),
+                                              "max": max(values), "values": values}
+    return table
+
+
+def pick_recipe(table: dict, split: str = "val", metric: str = "f1") -> str:
+    """The recipe with the best median over seeds on the selection split (never test)."""
+    return max(table, key=lambda recipe: table[recipe][split][metric]["median"])
+
+
+def read_split(images_dir: Path, labels_dir: Path | None, keep=lambda stem: True) -> list[tuple[Path, list]]:
     from PIL import Image
 
     rows = []
-    for path in sorted(p for p in images_dir.rglob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png"}):
+    for path in sorted(p for p in images_dir.rglob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png"}
+                       and keep(p.stem)):
         truths = []
         if labels_dir is not None:
             with Image.open(path) as image:
@@ -181,6 +309,97 @@ def evaluate(models: dict[str, Path], splits: dict, empty_dirs: list[Path], *, i
     return report
 
 
+def score_images(images: list[dict], conf: float) -> dict:
+    """Operating counts with intervals, own AP50 per class and the F1 curve for one split."""
+    ap50 = {name: average_precision(images, index) for index, name in enumerate(CLASSES)}
+    return {"operating": score_split(images, conf), "f1_ci95": list(bootstrap_f1(images, conf)),
+            "ap50": ap50, "map50": sum(ap50.values()) / len(ap50),
+            "curve": [{"conf": c, **{k: score_split(images, c)["overall"][k] for k in ("precision", "recall", "f1")}}
+                      for c in CONF_GRID]}
+
+
+def evaluate_pipeline(detectors: dict[str, Path], checkers: dict[str, Path], splits: dict[str, list],
+                      empty_rows: list, *, imgsz: int, device: str, conf: float, threshold: float,
+                      tune_on: tuple[str, ...] = ("real_val", "multi_val")) -> dict:
+    """One detector call per image, then optionally the per-box can/bottle check.
+
+    Model entries are "<detector> + <checker or none>". The confidence is also tuned on the
+    tune_on splits and every split is rescored at it (tuned_conf, tuned).
+    """
+    from PIL import Image, ImageOps
+    from ultralytics import YOLO
+
+    from bcrs_vision.box_type import BoxType
+
+    loaded = {label: BoxType(path) for label, path in checkers.items()}
+    for checker in loaded.values():
+        checker.model.to("cpu" if device == "cpu" else "cuda")
+    report = {"imgsz": imgsz, "operating_conf": conf, "check_threshold": threshold, "iou_match": 0.5,
+              "detectors": {k: str(v) for k, v in detectors.items()},
+              "checkers": {k: str(v) for k, v in checkers.items()}, "models": {}}
+    for detector_label, weights in detectors.items():
+        model = YOLO(str(weights))
+        variants = {name: {} for name in ["none", *loaded]}
+        for split, rows in {**splits, "empty": empty_rows}.items():
+            images = predict(model, rows, imgsz, device)
+            variants["none"][split] = images
+            for name in loaded:
+                variants[name][split] = []
+            for (path, _), image in zip(rows, images):
+                kept = [p for p in image["preds"] if p[1] >= CONF_GRID[0]]
+                picture = None
+                if loaded and kept:
+                    with Image.open(path) as opened:
+                        picture = ImageOps.exif_transpose(opened).convert("RGB")
+                for name, checker in loaded.items():
+                    probs = checker.check(picture, [p[2] for p in kept])
+                    variants[name][split].append({**image, "preds": recheck_preds(kept, probs, threshold)})
+        for name, by_split in variants.items():
+            tune = [image for split in tune_on if split in by_split for image in by_split[split]]
+            tuned_conf = max(CONF_GRID, key=lambda c: score_split(tune, c)["overall"]["f1"]) if tune else conf
+            entry = {"splits": {}, "tuned_conf": tuned_conf}
+            for split, images in by_split.items():
+                if split == "empty":
+                    entry["empty"] = {"frames": len(images), **{
+                        f"conf_{c}": {"boxes": sum(sum(p[1] >= c for p in e["preds"]) for e in images),
+                                      "frames_with_box": sum(any(p[1] >= c for p in e["preds"]) for e in images)}
+                        for c in (conf, tuned_conf)}}
+                    continue
+                entry["splits"][split] = {**score_images(images, conf),
+                                          "tuned": score_split(images, tuned_conf)["overall"]}
+            label = f"{detector_label} + {name}"
+            report["models"][label] = entry
+            print(label, {s: round(v["operating"]["overall"]["f1"], 3) for s, v in entry["splits"].items()},
+                  "empty frames boxed:", entry["empty"][f"conf_{conf}"]["frames_with_box"], flush=True)
+    return report
+
+
+PIPELINE_SEED_METRICS = {
+    "f1": _operating("f1"), "recall": _operating("recall"), "either_class_recall": _operating("either_class_recall"),
+    "wrong_class": _operating("wrong_class"), "fp": _operating("fp"), "map50": lambda split: split["map50"],
+    "tuned_f1": lambda split: split["tuned"]["f1"]}
+PIPELINE_DETECTORS = {f"{recipe} s{seed}": f"{run}-seed{seed}" for recipe, run in
+                      {"negatives": "drive-v2-negatives", "mix25": "mix25", "mix25-neg": "mix25neg",
+                       "mix25-neg-real": "mix25negreal", "mix25-neg-real-26s": "mix25negreal-s"}.items()
+                      for seed in (3001, 3002, 3003)}
+
+
+def pipeline_recipes(checkers: list[str], seeds=(3001, 3002, 3003)) -> dict[str, list[str]]:
+    """Detector seed k is paired with the checker seed<k> of each check version, so each recipe has three seeds.
+
+    Checker labels are "seed<k>" (named "box check") or "<version>/seed<k>" (named by version).
+    """
+    versions = sorted({c.rsplit("/", 1)[0] if "/" in c else "" for c in checkers})
+    recipes = {}
+    for recipe in dict.fromkeys(label.rsplit(" s", 1)[0] for label in PIPELINE_DETECTORS):
+        recipes[f"{recipe} + none"] = [f"{recipe} s{s} + none" for s in seeds]
+        for version in versions:
+            names = [f"{version}/seed{s}" if version else f"seed{s}" for s in seeds]
+            if all(name in checkers for name in names):
+                recipes[f"{recipe} + {version or 'box check'}"] = [f"{recipe} s{s} + {n}" for s, n in zip(seeds, names)]
+    return recipes
+
+
 DEFAULT_MODELS = {
     "deployed (negatives s3002)": "drive-v2-negatives-seed3002",
     "negatives s3001": "drive-v2-negatives-seed3001",
@@ -203,7 +422,45 @@ def main() -> None:
     parser.add_argument("--conf", type=float, default=0.30, help="operating confidence (hosted display)")
     parser.add_argument("--device", default="0")
     parser.add_argument("--output", type=Path, default=Path("runs/detect/detection-metrics.json"))
+    parser.add_argument("--box-type", type=Path, nargs="+",
+                        help="pipeline mode: per-box can/bottle check checkpoints, one per seed, after one detector call")
+    parser.add_argument("--check-threshold", type=float, default=0.5)
+    parser.add_argument("--balanced", type=Path,
+                        help="pipeline mode: also score the balanced test sets (build_balanced_test_sets.py output)")
+    parser.add_argument("--real-multi", type=Path,
+                        help="pipeline mode: reviewed real multi-item photos; --real-val-layouts of train become a val split")
+    parser.add_argument("--real-val-layouts", nargs="*", default=["S5"])
     args = parser.parse_args()
+    if args.box_type:
+        splits = {}
+        for split, (folder, part) in {"real_val": ("container-drive-v2-negatives", "val"),
+                                      "real35": ("container-drive-v2-negatives", "test"),
+                                      "multi_val": ("container-multi-v1", "val"),
+                                      "multi150": ("container-multi-v1", "test")}.items():
+            splits[split] = read_split(args.data / folder / "images" / part, args.data / folder / "labels" / part)
+        tune_on = ("real_val", "multi_val")
+        if args.real_multi:
+            held_out = set(args.real_val_layouts)
+            splits["real_multi_val"] = read_split(args.real_multi / "images/train", args.real_multi / "labels/train",
+                                                  keep=lambda stem: stem.split("-")[0] in held_out)
+            tune_on += ("real_multi_val",)
+        if args.balanced:
+            for name in ("real_single", "real_multi", "synth_single", "synth_multi"):
+                splits[name] = read_split(args.balanced / "images" / name, args.balanced / "labels" / name)
+        checkers = {f"{path.parent.parent.name}/{path.parent.name}": path for path in args.box_type}
+        detectors = {label: args.runs / run / "weights/best.pt" for label, run in PIPELINE_DETECTORS.items()}
+        empty = [row for folder in sorted(p for p in args.empty.iterdir() if p.is_dir())
+                 for row in read_split(folder, None)]
+        report = evaluate_pipeline(detectors, checkers, splits, empty, imgsz=args.imgsz, device=args.device,
+                                   conf=args.conf, threshold=args.check_threshold, tune_on=tune_on)
+        report["seed_table"] = seed_table(report, pipeline_recipes(list(checkers)), PIPELINE_SEED_METRICS)
+        report["picked_on_val"] = {split: pick_recipe(report["seed_table"], split=split, metric="f1")
+                                   for split in tune_on}
+        args.output.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        print(json.dumps({r: {s: {m: v["median"] for m, v in t.items()} for s, t in by.items()}
+                          for r, by in report["seed_table"].items()}, indent=1))
+        print("picked on val:", report["picked_on_val"], f"\nWrote {args.output}")
+        return
     splits = {}
     for split, folder in {"real35": "container-drive-v2-negatives", "multi150": "container-multi-v1"}.items():
         root = args.data / folder

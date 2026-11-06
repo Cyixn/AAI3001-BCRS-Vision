@@ -19,7 +19,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 MANIFEST = ROOT / "configs/runtime-models.json"
-YOLO_ROLES = ("container", "bcrs_mark")
+YOLO_ROLES = ("container", "container_bulk", "bcrs_mark")
 SHAPE_ROLE = "bottle_shape_experimental"
 OPSET = 17
 
