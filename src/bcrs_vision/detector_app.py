@@ -60,6 +60,9 @@ class UltralyticsDetector:
                 'Detector dependencies are missing. Install with: pip install -e ".[train]"'
             ) from exc
         self._model = YOLO(str(weights.resolve()))
+        # A hand class only teaches the model what is not a container: its boxes are never
+        # predicted here. Two-class models keep every class.
+        self._classes = [i for i, name in self._model.names.items() if name != "hand"]
         import cv2
         face_weights = files("bcrs_vision").joinpath("models/face_detection_yunet_2023mar.onnx")
         if not face_weights.is_file():
@@ -123,7 +126,7 @@ class UltralyticsDetector:
                 imgsz=full_frame_imgsz,
                 conf=self._confidence,
                 device=self._device,
-                verbose=False,
+                verbose=False, classes=self._classes,
             )[0]
             predictions = [(box, 0, (0, 0), (width, height), (0, 0)) for box in result.boxes]
             upright_candidates = [
@@ -143,7 +146,7 @@ class UltralyticsDetector:
                 rotated_image = image.rotate(angle, expand=True)
                 recovered = self._model.predict(
                     source=rotated_image.crop(tile), conf=self._confidence,
-                    device=self._device, verbose=False,
+                    device=self._device, verbose=False, classes=self._classes,
                 )[0]
                 predictions.extend((box, angle, (0, 0), (width, height), tile[:2])
                                    for box in recovered.boxes
@@ -164,7 +167,7 @@ class UltralyticsDetector:
                     rotated = self._model.predict(
                         source=image.rotate(angle, expand=True),
                         conf=max(0.07, self._confidence * 0.7),
-                        device=self._device, verbose=False,
+                        device=self._device, verbose=False, classes=self._classes,
                     )[0]
                     predictions.extend((box, angle, (0, 0), (width, height), (0, 0)) for box in rotated.boxes)
             refinement = None if bulk or angled_views else barcode_crop or _select_refinement_crop(
@@ -178,7 +181,7 @@ class UltralyticsDetector:
                     crop_image = image.crop(tile)
                     tiled = self._model.predict(source=crop_image.rotate(angle, expand=True), imgsz=640,
                                                 conf=max(.30, self._confidence),
-                                                device=self._device, verbose=False)[0]
+                                                device=self._device, verbose=False, classes=self._classes)[0]
                     for box in tiled.boxes:
                         local = unrotate_box(box.xyxy[0].tolist(), angle, *crop_image.size)
                         # Quarter-turn discovery must outline an elongated bottle,
@@ -198,14 +201,14 @@ class UltralyticsDetector:
                 crop_image = image.crop(refinement)
                 refined = self._model.predict(
                     source=crop_image, conf=self._confidence,
-                    device=self._device, verbose=False,
+                    device=self._device, verbose=False, classes=self._classes,
                 )[0]
                 refined_predictions = [(box, 0) for box in refined.boxes]
                 if barcode_crop and not refined_predictions:
                     for angle in (90, 270):
                         rotated = self._model.predict(
                             source=crop_image.rotate(angle, expand=True), conf=self._confidence,
-                            device=self._device, verbose=False,
+                            device=self._device, verbose=False, classes=self._classes,
                         )[0]
                         refined_predictions.extend((box, angle) for box in rotated.boxes)
                 source_box = ([float(value) for value in max(
@@ -298,7 +301,7 @@ class UltralyticsDetector:
                     angles = (90, 270) if crop_image.width > 1.2 * crop_image.height else (0,)
                     for angle in angles:
                         refined = self._model.predict(source=crop_image.rotate(angle, expand=True), imgsz=640,
-                            conf=max(self._confidence, 0.30), device=self._device, verbose=False)[0]
+                            conf=max(self._confidence, 0.30), device=self._device, verbose=False, classes=self._classes)[0]
                         for box in refined.boxes:
                             local = unrotate_box([float(v) for v in box.xyxy[0].tolist()], angle, *crop_image.size)
                             if not _complete_tile_box(local, tile, width, height):
@@ -906,7 +909,8 @@ def _barcode_detail(image: Any, region: list[float] | None = None) -> dict[str, 
 
 
 # A crop this large already gives a barcode about 200 px, enough to read as is.
-DISTANT_CROP_MAX_SIDE = 1000
+DISTANT_CROP_MAX_SIDE = 2000
+SMALL_CROP_MAX_SIDE = 1000
 
 
 def _enlarged_barcodes(image: Any) -> list[dict[str, Any]]:
@@ -914,12 +918,15 @@ def _enlarged_barcodes(image: Any) -> list[dict[str, Any]]:
 
     Bars about one pixel wide blur together; enlarging the whole crop gives
     ZXing enough pixels per bar. Boxes are mapped back to the crop's pixels.
+    Crops of 1000-2000 px (a small barcode on a large still) get 2x only, to
+    bound the cost; see docs/experiments/barcode-reader-gate-2026-11-14.md.
     """
     from PIL import Image
-    if max(image.size) >= DISTANT_CROP_MAX_SIDE:
+    side = max(image.size)
+    if side >= DISTANT_CROP_MAX_SIDE:
         return []
     gray = image.convert("L")
-    for scale in (2, 3):
+    for scale in (2, 3) if side < SMALL_CROP_MAX_SIDE else (2,):
         view = gray.resize((image.width * scale, image.height * scale), Image.Resampling.BICUBIC)
         decoded = _decode_zxing(view)
         if not decoded:
@@ -1282,8 +1289,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         diagnostics=args.diagnostics,
         still_views=False,
     )
+    # min_input_size: a far container's small crop is not upscaled to 1280, which blurs
+    # the mark (docs/experiments/mark-distance-2026-11-14.md).
     preview = MarkPreview(args.mark_weights, input_size=1280, rotated_fallback=True,
-                          split_fallback=True, device=args.device) if args.mark_weights else None
+                          split_fallback=True, device=args.device,
+                          min_input_size=320) if args.mark_weights else None
     if preview is not None and args.device == "mps":
         # Concurrent first-use execution of separate YOLO models crashed the
         # local Metal backend. Share the execution lock on this device; CPU

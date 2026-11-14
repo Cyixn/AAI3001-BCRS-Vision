@@ -3,9 +3,9 @@
   "models": [
     {
       "role": "container",
-      "path": "runs/detect/drive-v2-negatives-seed3002/weights/best.pt",
-      "size_bytes": 5375045,
-      "sha256": "fde3b4dc188dc77b20b9da2d7fce2844ff2a6b171fb1901f6cf9173cdc950d2c"
+      "path": "runs/detect/mix25negreal-s-seed3003/weights/best.pt",
+      "size_bytes": 20300293,
+      "sha256": "8be5d27fa40ddd8d0019204beb0f3514779e819fc2f6b08f059e3847636f8175"
     },
     {
       "role": "container_bulk",
@@ -21,9 +21,9 @@
     },
     {
       "role": "bcrs_mark",
-      "path": "runs/detect/deposit-mark-oct1-v3-960/weights/best.pt",
-      "size_bytes": 5417477,
-      "sha256": "8ed0749cd6ce7f2447b97c9b5eda5826de8b9911e2badb336ad20b1746241b13"
+      "path": "runs/detect/deposit-mark-v4-1280-seed3001/weights/best.pt",
+      "size_bytes": 5489669,
+      "sha256": "a7ff70381329bd7a3f9ee04117df504276782f688610365df7dece47a413fee5"
     },
     {
       "role": "bottle_shape_experimental",

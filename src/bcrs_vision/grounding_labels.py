@@ -34,10 +34,10 @@ class GroundingDino:
         self.box_threshold = box_threshold
         self.text_threshold = text_threshold
 
-    def detect(self, image: Image.Image) -> list[dict]:
+    def detect(self, image: Image.Image, prompt: str = PROMPT) -> list[dict]:
         import torch
 
-        inputs = self.processor(images=image, text=PROMPT, return_tensors="pt").to(self.device)
+        inputs = self.processor(images=image, text=prompt, return_tensors="pt").to(self.device)
         with torch.inference_mode():
             outputs = self.model(**inputs)
         result = self.processor.post_process_grounded_object_detection(

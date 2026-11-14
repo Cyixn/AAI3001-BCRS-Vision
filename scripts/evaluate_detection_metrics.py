@@ -229,7 +229,7 @@ def read_split(images_dir: Path, labels_dir: Path | None, keep=lambda stem: True
             with Image.open(path) as image:
                 width, height = image.size
             for line in (labels_dir / f"{path.stem}.txt").read_text(encoding="utf-8-sig").splitlines():
-                if line.strip():
+                if line.strip() and int(line.split()[0]) < len(CLASSES):  # hand boxes are not truths
                     cls, cx, cy, bw, bh = line.split()
                     cx, cy, bw, bh = map(float, (cx, cy, bw, bh))
                     truths.append((int(cls), [(cx - bw / 2) * width, (cy - bh / 2) * height,
@@ -247,8 +247,9 @@ POSTPROCESS = {"nms_iou0.7 (app default)": {"iou": 0.7}, "nms_iou0.5": {"iou": 0
 def predict(model, rows: list, imgsz: int, device: str, **mode) -> list[dict]:
     images = []
     for path, truths in rows:
+        # Container classes only, as the app predicts: a hand-class model's hand boxes are dropped.
         result = model.predict(str(path), imgsz=imgsz, conf=0.01, device=device, verbose=False,
-                               **mode)[0]
+                               classes=list(range(len(CLASSES))), **mode)[0]
         boxes = result.boxes
         preds = [(int(c), float(s), b) for c, s, b in
                  zip(boxes.cls.tolist(), boxes.conf.tolist(), boxes.xyxy.tolist())]
@@ -380,7 +381,8 @@ PIPELINE_SEED_METRICS = {
     "tuned_f1": lambda split: split["tuned"]["f1"]}
 PIPELINE_DETECTORS = {f"{recipe} s{seed}": f"{run}-seed{seed}" for recipe, run in
                       {"negatives": "drive-v2-negatives", "mix25": "mix25", "mix25-neg": "mix25neg",
-                       "mix25-neg-real": "mix25negreal", "mix25-neg-real-26s": "mix25negreal-s"}.items()
+                       "mix25-neg-real": "mix25negreal", "mix25-neg-real-26s": "mix25negreal-s",
+                       "hand-v1-26s": "hand-v1-s"}.items()
                       for seed in (3001, 3002, 3003)}
 
 

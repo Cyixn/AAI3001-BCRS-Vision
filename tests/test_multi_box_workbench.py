@@ -56,6 +56,15 @@ class ValidateReviewTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_review(self.record, payload)
 
+    def test_hand_box_is_saved_as_class_two(self):
+        with tempfile.TemporaryDirectory() as folder:
+            record = load_queue(draft_dataset(Path(folder)), Path(folder) / "reviewed")[1]
+            boxes = validate_review(record, {"status": "checked", "boxes": [
+                {"class_name": "hand", "bbox_xyxy": [0, 0, 100, 50]}]})
+            save_review(Path(folder) / "reviewed", record, boxes, status="checked", note="")
+            label = (Path(folder) / "reviewed/labels/train/S1-A-1.txt").read_text()
+        self.assertEqual(label, "2 0.250000 0.250000 0.500000 0.500000\n")
+
     def test_skip_needs_no_boxes(self):
         self.assertEqual(validate_review(self.record, {"status": "skip", "boxes": [{"junk": 1}]}), [])
 

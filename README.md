@@ -118,8 +118,8 @@ another machine:
 
 | Role | Checkpoint |
 | --- | --- |
-| Bottle/can detector | `runs/detect/drive-v2-negatives-seed3002/weights/best.pt` |
-| BCRS mark detector | `runs/detect/deposit-mark-oct1-v3-960/weights/best.pt` |
+| Bottle/can detector | `runs/detect/mix25negreal-s-seed3003/weights/best.pt` |
+| BCRS mark detector | `runs/detect/deposit-mark-v4-1280-seed3001/weights/best.pt` |
 | Experimental intact/crushed shape classifier | `runs/condition/warp-mobilenet-v1/best.pt` |
 | Face-proposal rejection | `src/bcrs_vision/models/face_detection_yunet_2023mar.onnx` |
 

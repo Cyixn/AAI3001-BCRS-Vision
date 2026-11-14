@@ -57,6 +57,7 @@ function nextDiscoveryView(regions,items,visited) {
 // Recovery candidates: missing items (most recently lost first), then
 // low-score or rotated-view items (least recently focused first).
 const RECOVERY_COOLDOWN_MS = 350;
+const DISCOVERY_MIN_CONFIDENCE = .7;
 function nextRecoveryItem(items,now) {
   const focusAt=t=>t.focusAt ?? -Infinity;
   return items.filter(t=>(!t.current || t.score<.6 || t.detection.focused_view) && now-focusAt(t)>=RECOVERY_COOLDOWN_MS)
@@ -107,7 +108,11 @@ class ContainerTracks {
       this.expire(now);
     }
     for (const t of this.items.values()) { t.seenInLatest=false; t.current=false; }
-    const detections = distinctDetections(result.detections.map(d => normalizedDetection(d, result.width, result.height)));
+    // Weak boxes from zoomed discovery views recur on empty scenes and confirmed
+    // phantom items; live tracks count them only when confident (live-phantoms-2026-11-13.md).
+    const kept = still ? result.detections : result.detections.filter(d =>
+      d.search_view == null || d.confidence >= DISCOVERY_MIN_CONFIDENCE);
+    const detections = distinctDetections(kept.map(d => normalizedDetection(d, result.width, result.height)));
     const pairs = [];
     for (const t of this.items.values()) for (let i = 0; i < detections.length; i++) {
       const d = detections[i], overlap = trackIoU(t.box, d.box);

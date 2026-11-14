@@ -198,3 +198,15 @@ test('recovery picks the most recently missing item, then the least recently foc
  assert.equal(nextRecoveryItem([small,rotated,confident],3000).id,4);
  assert.equal(nextRecoveryItem([{...justGone,focusAt:2800},confident],3000),undefined);
 });
+test('live discovery-view boxes below 0.7 neither start nor confirm a track',()=>{
+ const live=(confidence,search_view)=>({width:1000,height:1000,detections:[{bbox_xyxy:[200,200,400,800],
+  class_name:'plastic_bottle',confidence,...(search_view==null?{}:{search_view})}]});
+ const weak=new ContainerTracks();weak.update(live(.6,3),0);weak.update(live(.6,4),100);
+ assert.equal(weak.visible(100).length,0);
+ const strong=new ContainerTracks();strong.update(live(.75,3),0);strong.update(live(.75,4),100);
+ assert.equal(strong.visible(100).length,1);
+ const full=new ContainerTracks();full.update(live(.4),0);full.update(live(.4),100);
+ assert.equal(full.visible(100).length,1);
+ const still=new ContainerTracks();still.update(live(.6,3),0,true);
+ assert.equal(still.visible(0,true).length,1);
+});

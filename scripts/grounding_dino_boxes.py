@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-from bcrs_vision.grounding_labels import GroundingDino, upright
+from bcrs_vision.grounding_labels import PROMPT, GroundingDino, upright
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 
@@ -17,6 +17,7 @@ def main() -> None:
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--box-threshold", type=float, default=0.35)
     parser.add_argument("--text-threshold", type=float, default=0.25)
+    parser.add_argument("--prompt", default=PROMPT)
     args = parser.parse_args()
     root = args.images_root.resolve()
     done = set()
@@ -31,7 +32,7 @@ def main() -> None:
             if key in done:
                 continue
             image = upright(path)
-            boxes = detector.detect(image)
+            boxes = detector.detect(image, args.prompt)
             single += len(boxes) == 1
             out.write(json.dumps({"path": key, "width": image.width, "height": image.height, "boxes": boxes}) + "\n")
             if index % 100 == 0:

@@ -66,6 +66,23 @@ class MarkPreviewTests(unittest.TestCase):
             MarkPreview(weights, input_size=1280, rotated_fallback=True).predict(content.getvalue())
         self.assertEqual([call.kwargs["imgsz"] for call in model.predict.call_args_list], [1280] * 3)
 
+    def test_small_crop_is_not_upscaled_past_the_floor(self):
+        model = Mock()
+        model.predict.return_value = [SimpleNamespace(boxes=[])]
+        sizes = []
+        with TemporaryDirectory() as directory, patch("ultralytics.YOLO", return_value=model):
+            weights = Path(directory) / "mark.pt"
+            weights.touch()
+            preview = MarkPreview(weights, input_size=1280, rotated_fallback=True, min_input_size=640)
+            for size in [(300, 200), (700, 500), (2000, 1500)]:
+                content = io.BytesIO()
+                Image.new("RGB", size).save(content, format="PNG")
+                model.predict.reset_mock()
+                preview.predict(content.getvalue())
+                sizes.append([call.kwargs["imgsz"] for call in model.predict.call_args_list])
+        # A distant container's crop stays near its own size; a large still keeps 1280.
+        self.assertEqual(sizes, [[640] * 3, [704] * 3, [1280] * 3])
+
     def test_small_mark_is_found_in_a_half_of_a_tall_crop(self):
         def box(coords, confidence):
             return SimpleNamespace(xyxy=[SimpleNamespace(tolist=lambda: coords)],

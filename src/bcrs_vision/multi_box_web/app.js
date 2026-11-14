@@ -1,6 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const SHORT = { plastic_bottle: "bottle", metal_can: "can" };
+const SHORT = { plastic_bottle: "bottle", metal_can: "can", hand: "hand" };
 const MIN_SIDE = 4; // image pixels
 let records = [], rec = null, boxes = [], sel = -1, dirty = false, history = [];
 let newClass = "plastic_bottle", drag = null;
@@ -90,11 +90,11 @@ function renderList() {
   const list = $("box-list");
   list.replaceChildren();
   $("box-count").textContent = `${boxes.length} box${boxes.length === 1 ? "" : "es"} · ` +
-    `${boxes.filter((b) => b.class_name === "plastic_bottle").length} bottles, ${boxes.filter((b) => b.class_name === "metal_can").length} cans`;
+    `${boxes.filter((b) => b.class_name === "plastic_bottle").length} bottles, ${boxes.filter((b) => b.class_name === "metal_can").length} cans, ${boxes.filter((b) => b.class_name === "hand").length} hands`;
   boxes.forEach((b, i) => {
     const li = document.createElement("li");
     li.className = i === sel ? "sel" : "";
-    li.innerHTML = `<b>${i + 1}</b><select aria-label="Class of box ${i + 1}"><option value="plastic_bottle">Bottle</option><option value="metal_can">Can</option></select>${b.guessed ? "<em>GUESS</em>" : ""}<button type="button" aria-label="Delete box ${i + 1}">✕</button>`;
+    li.innerHTML = `<b>${i + 1}</b><select aria-label="Class of box ${i + 1}"><option value="plastic_bottle">Bottle</option><option value="metal_can">Can</option><option value="hand">Hand</option></select>${b.guessed ? "<em>GUESS</em>" : ""}<button type="button" aria-label="Delete box ${i + 1}">✕</button>`;
     const select = li.querySelector("select");
     select.value = b.class_name;
     select.onchange = () => { setClass(i, select.value); };
@@ -244,9 +244,10 @@ document.addEventListener("keydown", (event) => {
   else if (event.ctrlKey || event.metaKey || event.altKey) return;
   else if (key === "b") setClass(sel, "plastic_bottle");
   else if (key === "c") setClass(sel, "metal_can");
+  else if (key === "h") setClass(sel, "hand");
   else if (key === "delete" || key === "backspace") { event.preventDefault(); remove(sel); }
   else if (key === "escape") { sel = -1; render(); }
-  else if (key === "h") $("toggle-boxes").click();
+  else if (key === "v") $("toggle-boxes").click();
   else if (key === "tab" && boxes.length) { event.preventDefault(); sel = (sel + (event.shiftKey ? boxes.length - 1 : 1)) % boxes.length; render(); }
   else if (key === "enter") { event.preventDefault(); submit("checked"); }
 });

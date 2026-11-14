@@ -40,7 +40,8 @@ def unrotate_box(box: list[float], angle: int, width: int, height: int) -> list[
 
 class MarkPreview:
     def __init__(self, weights: Path, confidence: float = 0.25, input_size: int = 960,
-                 rotated_fallback: bool = False, split_fallback: bool = False, device: str = "cpu"):
+                 rotated_fallback: bool = False, split_fallback: bool = False, device: str = "cpu",
+                 min_input_size: int | None = None):
         if not weights.is_file():
             raise FileNotFoundError(weights)
         if not 0 < confidence <= 1:
@@ -53,8 +54,18 @@ class MarkPreview:
         self.rotated_fallback = rotated_fallback
         self.split_fallback = split_fallback
         self.device = device
+        self.min_input_size = min_input_size
         self.name = weights.name
         self.lock = threading.Lock()
+
+    def _size(self, image: Image.Image) -> int:
+        """Input size for one image. With min_input_size set, a small crop (a distant
+        container) is not blown up to input_size: heavy upscaling blurs a small mark
+        past recognition (docs/experiments/mark-distance-2026-11-14.md)."""
+        if self.min_input_size is None:
+            return self.input_size
+        native = 32 * math.ceil(max(image.size) / 32)
+        return min(self.input_size, max(self.min_input_size, native))
 
     def predict(self, content: bytes) -> dict:
         try:
@@ -68,7 +79,7 @@ class MarkPreview:
             raise ValueError("Image dimensions are outside the supported range")
         started = time.perf_counter()
         with self.lock:
-            result = self.model.predict(image, imgsz=self.input_size, conf=self.confidence,
+            result = self.model.predict(image, imgsz=self._size(image), conf=self.confidence,
                                         device=self.device, verbose=False)[0]
             marks = [{"bbox_xyxy": [round(float(x), 1) for x in box.xyxy[0].tolist()],
                       "confidence": round(float(box.conf.item()), 4)}
@@ -78,7 +89,7 @@ class MarkPreview:
                 retried = True
                 for angle in (90, 270):
                     rotated = self.model.predict(
-                        image.rotate(angle, expand=True), imgsz=self.input_size,
+                        image.rotate(angle, expand=True), imgsz=self._size(image),
                         conf=max(self.confidence, 0.4), device=self.device, verbose=False,
                     )[0]
                     for box in rotated.boxes:
@@ -95,7 +106,8 @@ class MarkPreview:
                 side = height if tall else width
                 for start, end in ((0, round(.6 * side)), (round(.4 * side), side)):
                     region = (0, start, width, end) if tall else (start, 0, end, height)
-                    half = self.model.predict(image.crop(region), imgsz=self.input_size, conf=self.confidence,
+                    # Same input size as the whole crop, so each half is zoomed in.
+                    half = self.model.predict(image.crop(region), imgsz=self._size(image), conf=self.confidence,
                                               device=self.device, verbose=False)[0]
                     for box in half.boxes:
                         x1, y1, x2, y2 = [float(x) for x in box.xyxy[0].tolist()]

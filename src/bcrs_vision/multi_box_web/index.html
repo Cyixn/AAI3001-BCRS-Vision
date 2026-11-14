@@ -25,22 +25,23 @@
         <div class="segmented" role="group" aria-label="Class for new or selected box">
           <button type="button" data-class="plastic_bottle" class="cls bottle">Bottle <kbd>B</kbd></button>
           <button type="button" data-class="metal_can" class="cls can">Can <kbd>C</kbd></button>
+          <button type="button" data-class="hand" class="cls hand">Hand <kbd>H</kbd></button>
         </div>
         <button type="button" id="delete-box">Delete box <kbd>Del</kbd></button>
         <button type="button" id="undo">Undo <kbd>Ctrl Z</kbd></button>
-        <button type="button" id="toggle-boxes">Hide boxes <kbd>H</kbd></button>
+        <button type="button" id="toggle-boxes">Hide boxes <kbd>V</kbd></button>
         <label class="zoom">Zoom <select id="zoom"><option value="1">Fit</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option></select></label>
       </div>
       <p id="hint" class="hint">Choose a photo on the left to begin.</p>
       <div class="image-scroll" id="scroll"><div id="frame" class="image-frame"><img id="photo" alt="Multi-item photo being labelled"><div id="draw" class="draw-box" hidden></div></div></div>
       <div id="editor" class="editor" hidden>
-        <div class="box-list-head"><strong id="box-count">0 boxes</strong><span class="legend"><i class="swatch bottle"></i>bottle <i class="swatch can"></i>can <i class="swatch guess"></i>class guessed by draft</span></div>
+        <div class="box-list-head"><strong id="box-count">0 boxes</strong><span class="legend"><i class="swatch bottle"></i>bottle <i class="swatch hand"></i>hand <i class="swatch can"></i>can <i class="swatch guess"></i>class guessed by draft</span></div>
         <ol id="box-list" class="box-list"></ol>
         <label class="notes-label">Note for the team<textarea id="note" rows="2" placeholder="Example: two cans fully hidden behind the bottle at the back"></textarea></label>
         <div class="actions"><button id="skip" class="secondary" type="button">Skip unusable photo</button><button id="save" class="primary" type="button">Save checked &amp; next <kbd>Enter</kbd></button></div>
         <p id="message" aria-live="polite"></p>
       </div>
-      <p class="footnote">Label every bottle and can you can see, including partly hidden ones, with a box around the visible part. Saved photos go to the reviewed folder; the drafts are never changed. Skipped photos are left out of the test set.</p>
+      <p class="footnote">Label every bottle and can you can see, including partly hidden ones, with a box around the visible part. Hands: one box per hand, up to the wrist, including fingers wrapped round a container and hands cut off at the edge; leave out the forearm. Saved photos go to the reviewed folder; the drafts are never changed. Skipped photos are left out of the test set.</p>
     </section>
   </main>
   <script src="/app.js" defer></script>

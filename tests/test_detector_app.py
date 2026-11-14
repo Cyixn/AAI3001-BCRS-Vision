@@ -23,6 +23,7 @@ def bare_detector():
     detector._diagnostics = False
     detector._box_type = None
     detector._still_views = True
+    detector._classes = None
     return detector
 
 
@@ -554,7 +555,9 @@ class BarcodeAssociationTests(unittest.TestCase):
     def test_enlarged_retry_is_only_for_small_distant_crops(self):
         from unittest.mock import patch
         from PIL import Image
-        for size, calls in (((600, 1000), 1), ((400, 900), 5)):
+        # full-crop read, then each enlarge scale tries two binarizers:
+        # under 1000 px 2x and 3x, 1000-2000 px 2x only, 2000 px and up none.
+        for size, calls in (((600, 2000), 1), ((600, 1000), 3), ((400, 900), 5)):
             with patch("bcrs_vision.detector_app._decode_zxing", return_value=[]) as decode, \
                  patch("bcrs_vision.detector_app._barcode_regions", return_value=[]):
                 _barcode_detail(Image.new("RGB", size))

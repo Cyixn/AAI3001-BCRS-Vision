@@ -21,7 +21,8 @@ from pathlib import Path
 from typing import Any, Sequence
 from urllib.parse import unquote
 
-CLASSES = ("plastic_bottle", "metal_can")
+# "hand" is appended so existing two-class label files keep their indices.
+CLASSES = ("plastic_bottle", "metal_can", "hand")
 SPLITS = ("test", "train")
 MAX_BOXES = 100
 
@@ -90,7 +91,7 @@ def validate_review(record: dict[str, Any], payload: dict[str, Any]) -> list[dic
     clean = []
     for box in boxes:
         if not isinstance(box, dict) or box.get("class_name") not in CLASSES:
-            raise ValueError("every box needs bottle or can")
+            raise ValueError("every box needs bottle, can or hand")
         xyxy = box.get("bbox_xyxy")
         if not isinstance(xyxy, list) or len(xyxy) != 4 or any(type(v) not in {int, float} for v in xyxy):
             raise ValueError("every box needs four numbers")

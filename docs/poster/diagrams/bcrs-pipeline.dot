@@ -1,0 +1,38 @@
+digraph BCRSPipeline {
+  graph [rankdir=TB, fontname="Helvetica", fontsize=22, labelloc=t, nodesep=0.35, ranksep=0.45, bgcolor="white", pad=0.3,
+         label=<<b>BCRS Vision: per-container pre-screening pipeline</b>>, fontcolor="#001f1f"];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=15, color="#00000000", fillcolor="#f7f6f2", fontcolor="#001f1f", margin="0.22,0.12"];
+  edge  [color="#455252", fontname="Helvetica", fontsize=12, fontcolor="#455252", penwidth=1.6, arrowsize=0.8];
+
+  input  [label=<<b>Webcam frame or phone photo</b><br/><font point-size="12">single item or a batch on a table</font>>, fillcolor="#efede6"];
+  face   [label=<<b>Face filter</b> (YuNet)<br/><font point-size="12">drops boxes on people</font>>];
+
+  subgraph cluster_det {
+    label=<<b>1 · Find containers</b>>; fontsize=14; fontcolor="#003d3d"; style="rounded,filled"; fillcolor="#e9faf7"; color="#b1f0e7";
+    single [label=<<b>Photo or still</b><br/>YOLO26s detector<br/><font point-size="12">one full-frame call, no extra views</font>>, fillcolor="#ffffff"];
+    bulk   [label=<<b>Live camera</b><br/>YOLO26s detector<br/><font point-size="12">full frame + one extra view per frame</font>>, fillcolor="#ffffff"];
+  }
+
+  crops [label=<<b>Per-item crops + tracking</b><br/><font point-size="12">one colour per item, feed to checklist</font>>];
+
+  subgraph cluster_evd {
+    label=<<b>2 · Gather visible evidence per item</b>>; fontsize=14; fontcolor="#2a4e1c"; style="rounded,filled"; fillcolor="#f1fdf1"; color="#cdface";
+    barcode [label=<<b>Barcode decode</b><br/><font point-size="12">match in product catalogue → volume</font>>, fillcolor="#ffffff"];
+    mark    [label=<<b>BCRS Deposit Mark</b><br/>YOLO26n @ 1280 px<br/><font point-size="12">90°/270° fallback</font>>, fillcolor="#ffffff"];
+    shape_  [label=<<b>Shape check</b> (experimental)<br/>MobileNetV3-Small<br/><font point-size="12">intact vs crushed</font>>, fillcolor="#ffffff"];
+  }
+
+  rules [label=<<b>Transparent rule engine</b><br/><font point-size="12">barcode listed + mark beside it + camera type agrees</font>>, fillcolor="#046645", fontcolor="white"];
+
+  ok  [label=<<b>Likely eligible</b>>, fillcolor="#cdface", fontcolor="#2a4e1c"];
+  man [label=<<b>Manual check</b><br/><font point-size="12">evidence missing or unclear</font>>, fillcolor="#fff3c2", fontcolor="#8a5810"];
+  bad [label=<<b>Likely ineligible</b><br/><font point-size="12">e.g. type contradicts label</font>>, fillcolor="#fde5ff", fontcolor="#7a2251"];
+
+  input -> face;
+  face -> single [label=" photo"];
+  face -> bulk   [label=" camera"];
+  single -> crops; bulk -> crops;
+  crops -> barcode; crops -> mark; crops -> shape_;
+  barcode -> rules; mark -> rules; shape_ -> rules;
+  rules -> ok; rules -> man; rules -> bad;
+}
