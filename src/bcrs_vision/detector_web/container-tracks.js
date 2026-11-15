@@ -190,7 +190,17 @@ class ContainerTracks {
       (this.ownsRegion(t,m.frame_box)));
     if (marks.length) t.mark={...marks.sort((a,b)=>b.confidence-a.confidence)[0], seenAt:now};
     if (detail.condition?.observations?.length) {
-      t.condition={...detail.condition.observations[0],model:detail.condition.observations[0].model || detail.condition.model}; t.conditionAt=now;
+      const observation=detail.condition.observations[0];
+      // A brief quality failure should not erase a recent score for the same can.
+      const keepCanScore=!still && observation.container_class==='metal_can' &&
+        !observation.probabilities && t.condition?.container_class==='metal_can' &&
+        t.condition.probabilities && now-t.conditionAt<3000 &&
+        t.conditionBox && trackIoU(t.conditionBox,snapshot.box)>.65;
+      if (!keepCanScore) {
+        t.condition={...observation,model:observation.model || detail.condition.model};
+        t.conditionAt=now;
+        t.conditionBox=snapshot.box;
+      }
     }
     // A barcode-only request cannot erase a recent mark outline. Each channel
     // keeps its own measured geometry and expires after motion/time checks.

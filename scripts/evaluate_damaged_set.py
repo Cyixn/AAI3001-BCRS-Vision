@@ -8,7 +8,9 @@ frame. Containers come from the scanner's container model (640 px, conf 0.30),
 a simplification of the app's tiled/rotated detector.
 Output: runs/damaged-set-readers/records.jsonl, one row per photo or frame with
 one item per container crop: marks (bbox in crop + confidence) and decoded
-barcodes. Labels come later; this only records what the live readers see.
+barcodes. With --can-condition-weights, also score each crop as a known can
+to isolate shape inference from detector type errors. These are diagnostic
+scores, not the result of browser routing or tracking.
 """
 from __future__ import annotations
 
@@ -32,16 +34,28 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--step", type=int, default=6)
+    parser.add_argument("--input", type=Path, default=SET, help="Folder with phone/ and webcam/ inputs")
     parser.add_argument("--out", type=Path, default=REPO / "runs/damaged-set-readers")
+    parser.add_argument("--can-condition-weights", type=Path)
     args = parser.parse_args()
+    photos = sorted((args.input / "phone").glob("*.jpg"))
+    videos = sorted((args.input / "webcam").glob("*.mp4"))
+    if not photos and not videos:
+        parser.error(f"No phone JPGs or webcam MP4s found under {args.input}")
+    if args.step < 1:
+        parser.error("--step must be positive")
     from bcrs_vision.mark_preview import MarkPreview
     from bcrs_vision.detector_app import _barcode_detail
     mark_model = MarkPreview(MARK_WEIGHTS, input_size=1280, rotated_fallback=True, split_fallback=True, device=args.device)
+    condition = None
+    if args.can_condition_weights:
+        from bcrs_vision.condition_preview import ConditionPreview
+        condition = ConditionPreview(args.can_condition_weights, container_class="metal_can")
 
     def frames():
-        for p in sorted((SET / "phone").glob("*.jpg"), key=lambda p: int(p.stem)):
+        for p in photos:
             yield f"phone/{p.name}", None, cv2.imread(str(p))
-        for p in sorted((SET / "webcam").glob("*.mp4")):
+        for p in videos:
             cap = cv2.VideoCapture(str(p))
             i = 0
             while True:
@@ -73,6 +87,12 @@ def main():
                 items.append({"class": name, "confidence": conf, "box": box,
                               "marks": [[round(v, 1) for v in m[:4]] + [round(m[4], 3)] for m in marks],
                               "barcodes": [{"value": v, "bbox": [round(x, 1) for x in b]} for v, b in codes]})
+                if condition is not None:
+                    ok, encoded = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 98])
+                    if ok:
+                        items[-1]["condition_as_can"] = condition.predict(
+                            encoded.tobytes(), [[0, 0, 1, 1]], ["metal_can"]
+                        )["observations"][0]
             f.write(json.dumps({"source": source, "frame": frame_index,
                                 "width": image.shape[1], "height": image.shape[0], "items": items}) + "\n")
             if n % 25 == 0:

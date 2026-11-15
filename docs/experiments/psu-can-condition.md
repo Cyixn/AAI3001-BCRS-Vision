@@ -89,7 +89,7 @@ Download the official archive into `data/external/condition-public/psu/`, then:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/prepare_psu_condition.py
-.\.venv\Scripts\python.exe scripts/train_can_condition.py
+.\.venv\Scripts\python.exe scripts/train_can_condition.py --evaluate-test
 .\.venv\Scripts\python.exe scripts/predict_can_condition.py data/external/condition-public/psu/images/test-00005.png
 ```
 
@@ -131,3 +131,71 @@ mixed can/bottle regions correctly. On the two integration examples above,
 the largest absolute PyTorch/ONNX probability difference was below 0.000001
 and the labels agreed. This checks implementation agreement, not new model
 accuracy, phone camera performance, or a deployed Space.
+
+## Frozen ImageNet comparison
+
+The trainer now defaults to the recorded WaRP v1 backbone and uses validation
+only unless `--evaluate-test` is passed. Use `--imagenet` for the same frozen
+MobileNetV3 Small architecture with ImageNet features. Both runs used the
+same manifest, seed, and head training recipe.
+
+| Backbone | Clean validation argmax | Source test argmax | Source test coverage at 0.80 |
+| --- | ---: | ---: | ---: |
+| WaRP v1 | 732/736 | 915/920 | 888/920 |
+| ImageNet | 736/736 | 918/920 | 895/920 |
+
+The two fixed checkpoints both classified every accepted source-test example
+correctly. In the scanner stress test on 120 PSU validation crops, ImageNet
+caught 56/60 crushed cans with added crop padding (WaRP: 50/60) and gave one
+false warning. With mild blur, WaRP called two crushed cans intact and
+ImageNet abstained on its ten misses. Both models rejected 114/120 crops with
+heavy blur and 120/120 resized to 80 px at the input quality checks. These
+experiments used PSU crops throughout. The live default remains WaRP v1 transfer.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_can_condition.py --imagenet --output runs/condition/psu-can-imagenet-frozen
+.\.venv\Scripts\python.exe scripts/stress_can_condition.py runs/condition/psu-can-mobilenet-v1/best.pt runs/condition/psu-can-imagenet-frozen/best.pt
+.\.venv\Scripts\python.exe -m bcrs_vision.detector_app --device cpu --can-condition-weights runs/condition/psu-can-imagenet-frozen/best.pt
+```
+
+When the existing damaged-can replay clips are available, pass their directory
+with `--input` and a checkpoint with `--can-condition-weights` to
+`scripts/evaluate_damaged_set.py`. Compare detector type and missed frames with
+the forced can scores recorded for each crop. This replay samples frames and
+does not reproduce browser routing or tracking.
+
+### Camera augmentation and last-block fine-tuning
+
+The camera recipe adds two reproducible variants per image with asymmetric
+padding, mild Gaussian blur, and JPEG compression. Training also keeps the
+original and prior affine/color view. Epoch selection uses clean validation
+plus two separately seeded camera variants. The frozen run caches pooled
+features. Fine-tuning starts from that checkpoint and caches the output of
+the frozen layers before the final feature block. It updates the last block
+and classifier for six epochs while keeping BatchNorm running statistics fixed.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_can_condition.py --imagenet --camera-views --output runs/condition/psu-can-imagenet-camera
+.\.venv\Scripts\python.exe scripts/train_can_condition.py --fine-tune-from runs/condition/psu-can-imagenet-camera/best.pt --camera-views --output runs/condition/psu-can-imagenet-camera-tail
+.\.venv\Scripts\python.exe scripts/stress_can_condition.py runs/condition/psu-can-imagenet-frozen/best.pt runs/condition/psu-can-imagenet-camera/best.pt runs/condition/psu-can-imagenet-camera-tail/best.pt
+```
+
+Crushed cans flagged out of 60 per condition at the existing 0.80 threshold:
+
+| Validation crop | Original ImageNet | Camera augmentation | Augmentation + fine-tuning |
+| --- | ---: | ---: | ---: |
+| Clean | 59 | 59 | 59 |
+| Loose framing | 56 | 53 | 54 |
+| Mild Gaussian blur | 50 | 53 | 54 |
+| Horizontal motion blur | 45 | 49 | 50 |
+| Sideways | 57 | 56 | 54 |
+
+On motion blur, one crushed can was confidently called intact by the original
+and augmented models. Fine-tuning increased that count to two. Keep the
+augmented frozen checkpoint as the candidate for a camera trial. Both training
+stages ran in about one minute each on CPU, and comparing the checkpoints
+confirmed that fine-tuning changed only the last feature block and classifier.
+These tests use existing PSU validation images and simulated camera effects.
+The selected augmented checkpoint got 919/920 correct on the PSU source test
+before abstention, up from 918/920 for the prior ImageNet checkpoint. At 0.80
+it issued 896 decisions, all correct, and returned unclear for 24 examples.

@@ -6,6 +6,26 @@ const positions=Array.from({length:5},(_,i)=>[.02+i*.19,.2,.17+i*.19,.8]);
 const decoded=(value,box)=>({barcode:{barcodes:[{type:'EAN_13',value,frame_box:box}],product_matches:[{barcode_type:'EAN_13',barcode:value,container_class:'plastic_bottle',volume_ml:425,name:'Test catalogue'}]}});
 const {nextDiscoveryView,sameContainerBox}=require('../src/bcrs_vision/detector_web/container-tracks.js');
 
+test('a blurry can crop keeps a recent score on the same view without refreshing its age',()=>{
+ const ts=new ContainerTracks();
+ const update=now=>{ts.update(frame([positions[0]],['metal_can']),now);return ts.items.get(1);};
+ update(0);const t=update(100);
+ const apply=(now,observation)=>{
+  update(now);
+  assert.equal(ts.applyDetail(ts.snapshot(t),{condition:{observations:[{container_class:'metal_can',...observation}]}},now),true);
+ };
+ apply(200,{label:'crushed',probabilities:{crushed:.91}});
+ apply(2500,{label:'unclear',reason:'Blurry'});
+ assert.equal(t.condition.label,'crushed');
+ assert.equal(t.conditionAt,200);
+ apply(3200,{label:'unclear',reason:'Blurry'});
+ assert.equal(t.condition.label,'unclear');
+ assert.equal(t.conditionAt,3200);
+ apply(3400,{label:'crushed',probabilities:{crushed:.91}});
+ apply(3600,{label:'unclear',probabilities:{crushed:.52}});
+ assert.equal(t.condition.probabilities.crushed,.52);
+});
+
 test('discovery prioritises uncovered crops without starving covered or rotated views',()=>{
  const regions=[[0,0,.5,1],[.5,0,1,1],[.5,0,1,1]],visited=new Set();
  const items=[{current:true,box:[0,0,.5,1]}];
