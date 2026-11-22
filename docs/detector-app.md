@@ -302,6 +302,11 @@ separate Portland State can-shape experiment, not a replacement bottle model.
 `/api/health` advertises `experimental_condition_classes`; the browser schedules
 each detected item's crop only for its supported type. Mixed condition requests
 are routed to the corresponding models with original indexes preserved.
+When `runs/condition/shape-shared-v1/best.pt` exists (built by
+`scripts/merge_condition_models.py`) and no shape weights are passed, the
+scanner loads that single file instead: one shared backbone with a bottle head
+and a can head, each keeping its own temperature and threshold, so a frame's
+bottles and cans share one backbone pass.
 
 Bottle and can cards show a **Crushed-shape confidence** meter using the model's
 `probabilities.crushed`, rather than the probability of whichever class won.

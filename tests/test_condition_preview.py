@@ -46,6 +46,21 @@ class ConditionTests(unittest.TestCase):
         self.assertEqual(item['label'], 'crushed')
         self.assertAlmostEqual(item['probabilities']['crushed'], .880797, places=5)
 
+    def test_shared_model_scores_each_type_with_its_own_head_in_one_pass(self):
+        model = self.model(None)
+        model.heads = {'plastic_bottle': (0, 1., .8), 'metal_can': (1, 2., .8)}
+        model.supported_classes = list(model.heads)
+        batches = []
+        # Bottle head says intact, can head says crushed (4 / temperature 2).
+        model.model = lambda tensor: (batches.append(len(tensor)), torch.tensor([[[4., 0.], [0., 4.]]]*len(tensor)))[1]
+        routed = ConditionModels(model)
+        self.assertEqual(routed.supported_classes, ['plastic_bottle', 'metal_can'])
+        result = routed.predict(self.image(), [[0,0,1,1]]*3, ['metal_can', 'plastic_bottle', 'unknown'])
+        labels = [(o['container_class'], o['label']) for o in result['observations']]
+        self.assertEqual(labels, [('metal_can','crushed'), ('plastic_bottle','intact'), ('unknown','unclear')])
+        self.assertAlmostEqual(result['observations'][0]['probabilities']['crushed'], .880797, places=5)
+        self.assertEqual(batches, [2])  # one backbone pass for both types
+
     def model(self, logits):
         model = ConditionPreview.__new__(ConditionPreview)
         model.transform = condition_transform()

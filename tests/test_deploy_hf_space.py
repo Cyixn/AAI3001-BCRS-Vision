@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from deploy_hf_space import CAN_MODEL_PATH, onnx_exports, stage, verified_models  # noqa: E402
+from deploy_hf_space import CAN_MODEL_PATH, SHARED_SHAPE_PATH,onnx_exports, stage, verified_models  # noqa: E402
 
 
 class VerifiedModelsTest(unittest.TestCase):
@@ -75,6 +75,21 @@ class StageTest(unittest.TestCase):
             self.assertEqual((target / CAN_MODEL_PATH).read_bytes(), b'can checkpoint')
             self.assertEqual((target / CAN_MODEL_PATH.with_suffix('.onnx')).read_bytes(), b'can export')
             exports.assert_any_call([can])
+
+    def test_optional_shared_shape_checkpoint_is_staged_where_the_scanner_looks(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'configs').mkdir()
+            (root / 'configs/runtime-models.json').write_text('{"models": []}')
+            (root / 'src/bcrs_vision').mkdir(parents=True)
+            shared = root / 'shared.pt'; shared.write_bytes(b'shared checkpoint')
+            shared.with_suffix('.onnx').write_bytes(b'shared export')
+            target = root / 'stage'; target.mkdir()
+            files = stage(target, root=root, shared_condition_weights=shared)
+            self.assertEqual(SHARED_SHAPE_PATH.as_posix(), 'runs/condition/shape-shared-v2/best.pt')
+            self.assertEqual((target / SHARED_SHAPE_PATH).read_bytes(), b'shared checkpoint')
+            self.assertEqual((target / SHARED_SHAPE_PATH.with_suffix('.onnx')).read_bytes(), b'shared export')
+            self.assertNotIn(CAN_MODEL_PATH.as_posix(), files)
 
     def test_box_check_runs_in_pytorch_so_only_detectors_need_an_onnx_export(self):
         with tempfile.TemporaryDirectory() as folder:
