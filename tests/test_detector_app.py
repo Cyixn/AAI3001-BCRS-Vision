@@ -726,7 +726,8 @@ class DetectorAppTests(unittest.TestCase):
             self.assertNotIn(b"Mark model details", page)
             self.assertNotIn(b'id="mark-test"', page)
             self.assertIn(b"Export scan", page)
-            self.assertIn(b"Test a cropped bottle photo", page)
+            self.assertNotIn(b'id="condition-test"', page)
+            self.assertNotIn(b"Test a cropped bottle photo", page)
         with urlopen(self.base + "/container-tracks.js") as response:
             self.assertIn(b"ContainerTracks", response.read())
         with urlopen(self.base + "/verdict.js") as response:
