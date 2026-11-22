@@ -46,8 +46,10 @@ class ConditionPreview:
         """With ``onnx``, run the exported best.onnx beside ``weights`` in ONNX Runtime."""
         import torch
         checkpoint = torch.load(weights, map_location="cpu", weights_only=True)
-        if checkpoint.get("classes") != list(CLASSES) or checkpoint.get("public_only") is not True:
-            raise ValueError("Expected a public-only intact/crushed condition checkpoint")
+        if checkpoint.get("classes") != list(CLASSES) or not isinstance(checkpoint.get("public_only"), bool):
+            raise ValueError("Expected an intact/crushed condition checkpoint that records whether it is public-only")
+        # False when team images were added to the public training data.
+        self.public_only = checkpoint["public_only"]
         if container_class not in {"plastic_bottle", "metal_can"} or checkpoint.get("container_class", "plastic_bottle") != container_class:
             raise ValueError("Condition checkpoint does not match the requested container class")
         self.container_class = container_class
@@ -114,7 +116,7 @@ class ConditionPreview:
                     "probabilities": dict(zip(CLASSES, scores)),
                     "reason": "" if scores[winner] >= self.threshold else "Model is uncertain"})
         return {"observations": observations, "model": self.model_name, "experimental": True,
-                "public_only": True, "scope": f"{getattr(self, 'container_class', 'plastic_bottle')}_shape_not_all_damage",
+                "public_only": getattr(self, "public_only", True), "scope": f"{getattr(self, 'container_class', 'plastic_bottle')}_shape_not_all_damage",
                 "inference_ms": round((time.perf_counter() - started) * 1000, 1)}
 
 
@@ -140,5 +142,6 @@ class ConditionModels:
                 observations[index] = {**observation, "index": index, "container_class": category,
                                        "model": result["model"]}
         return {"observations": observations, "model": "class-specific condition models",
-                "experimental": True, "public_only": True, "scope": "container_shape_not_all_damage",
+                "experimental": True, "scope": "container_shape_not_all_damage",
+                "public_only": all(getattr(model, "public_only", True) for model in self.models.values()),
                 "inference_ms": round((time.perf_counter()-started)*1000, 1)}

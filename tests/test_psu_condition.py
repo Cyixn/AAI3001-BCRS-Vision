@@ -36,6 +36,16 @@ class PSUConditionTest(unittest.TestCase):
             model = ConditionPreview(Path("unused.pt"), container_class="metal_can")
             self.assertEqual(model.container_class, "metal_can")
 
+    def test_checkpoint_must_say_whether_it_is_public_only(self):
+        checkpoint = {"classes": ["intact", "crushed"], "container_class": "metal_can", "state_dict": {}}
+        with patch("torch.load", return_value=checkpoint):
+            with self.assertRaisesRegex(ValueError, "public-only"):
+                ConditionPreview(Path("unused.pt"), container_class="metal_can")
+        with patch("torch.load", return_value={**checkpoint, "public_only": False}), \
+             patch("bcrs_vision.condition_preview.condition_model"):
+            model = ConditionPreview(Path("unused.pt"), container_class="metal_can")
+            self.assertFalse(model.public_only)
+
 
 if __name__ == "__main__":
     unittest.main()
