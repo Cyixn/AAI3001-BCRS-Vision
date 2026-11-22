@@ -88,6 +88,21 @@ fail staging with a useful error. The existing thread limits apply to both
 shape models. `/api/health` then advertises `metal_can` alongside
 `plastic_bottle`; the same phone UI displays crushed-shape confidence.
 
+Alternatively, ship one merged bottle+can file. The can head was trained on the
+bottle checkpoint's frozen backbone, so the merge stores that backbone once with
+both heads and gives identical scores (checked on 40 bottle and 40 can test
+images in PyTorch and ONNX). It writes `runs/condition/shape-shared-v1/best.pt`
+and its ONNX export, which the server prefers when present:
+
+```powershell
+python scripts/merge_condition_models.py
+python scripts/deploy_hf_space.py <hf-username>/bcrs-vision --dry-run --shared-condition-weights runs/condition/shape-shared-v1/best.pt
+```
+
+Pass `--can` to merge a different can checkpoint; the merge refuses one whose
+backbone differs from the bottle model's. The merged file contains the can
+head, so the redistribution caveat below applies to it too.
+
 Source-data and trained-weight redistribution permission has not been cleared
 for this experiment; see [the experiment record](experiments/psu-can-condition.md).
 Confirm permission before running an upload that includes these artifacts.

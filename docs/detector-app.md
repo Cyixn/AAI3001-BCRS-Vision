@@ -302,6 +302,11 @@ separate Portland State can-shape experiment, not a replacement bottle model.
 `/api/health` advertises `experimental_condition_classes`; the browser schedules
 each detected item's crop only for its supported type. Mixed condition requests
 are routed to the corresponding models with original indexes preserved.
+When `runs/condition/shape-shared-v1/best.pt` exists (built by
+`scripts/merge_condition_models.py`) and no shape weights are passed, the
+scanner loads that single file instead: one shared backbone with a bottle head
+and a can head, each keeping its own temperature and threshold, so a frame's
+bottles and cans share one backbone pass.
 
 Bottle and can cards show a **Crushed-shape confidence** meter using the model's
 `probabilities.crushed`, rather than the probability of whichever class won.
@@ -317,8 +322,8 @@ scanning. Batch summaries show the saved per-item score; scan/batch exports add
 `crushed_shape_confidence_percent` separately from the physical `damage` field,
 which is never derived from class confidence. Model/type evidence remains in
 `container_shape`; the legacy `bottle_shape` export field is empty for cans.
-The shared **Check container shape** toggle controls both types. The dedicated
-cropped-bottle photo test still assesses bottles only. Can assessment requires
+The shape check is always on whenever a shape model is loaded; there is no
+toggle or bottle-only photo test in the page. Can assessment requires
 a detected, sufficiently detailed can crop and cannot recover a missed detector
 proposal. See [the can experiment](experiments/psu-can-condition.md) for source,
 results and limitations. Can weights and source images are local, ignored data;
@@ -330,8 +335,7 @@ shape. Validation, training details and limits are in
 [the public-data experiment](experiments/condition-public-2026-10-08.md).
 Scores below 0.80 or unsuitable crops return unclear; a live observation expires
 if it cannot be refreshed for three seconds. A captured-still observation
-persists until a new assessment. **Test a cropped bottle photo** invokes only
-this experiment and never ticks the container/barcode/volume/mark checks.
+persists until a new assessment.
 Wide bottle crops are turned 90 degrees once before shape classification to
 match an upright view. This is deterministic, not a search for the highest score.
 

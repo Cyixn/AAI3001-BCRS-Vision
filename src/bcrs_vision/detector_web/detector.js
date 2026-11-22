@@ -6,7 +6,7 @@ let liveScanning = false, stillView = false, liveSession = 0, liveTimer = null;
 let detectorPending = false, detailRequest = null, sourceBusy = false;
 let markAvailable = false, conditionAvailable = false, modelName = 'unknown';
 let conditionClasses = ['plastic_bottle'];
-let updateTimes = [], latestFrame = null, conditionOnly = null;
+let updateTimes = [], latestFrame = null;
 let closeupAvailable = false, closeupPending = false, closeupState = {history: []};
 let sourceKind='none', liveSourceKey='', searchView=0, searchViews=48, liveTurn=0, cameraConnecting=false, activeCameraLabel='Camera';
 const cards = new Map();
@@ -69,7 +69,7 @@ async function inspectItem(t, source, session, still=false) {
   const blob=await canvasBlob(crop.canvas,.98);
   const calls=[['barcode','/api/barcode']];
   if (markAvailable && (still || !t.mark || now()-t.mark.seenAt>(t.mark.confidence<.75?600:1200))) calls.push(['mark','/api/mark-preview']);
-  if (conditionAvailable && $('condition-test').checked && conditionClasses.includes(type) && (still || !t.condition || t.condition.container_class && t.condition.container_class!==type || now()-t.conditionAt>2000)) calls.push(['condition',
+  if (conditionAvailable && conditionClasses.includes(type) && (still || !t.condition || t.condition.container_class && t.condition.container_class!==type || now()-t.conditionAt>2000)) calls.push(['condition',
     `/api/condition?regions=${encodeURIComponent('[[0,0,1,1]]')}&classes=${encodeURIComponent(JSON.stringify([type]))}`]);
   const results=await Promise.allSettled(calls.map(([,url])=>requestImage(url,blob)));
   if (session!==liveSession) return;
@@ -147,15 +147,15 @@ async function detectLive(session) {
 }
 function startLive() {
   if(!cameraStream || sourceBusy) return;
-  if(sourceKind==='image' || sourceKind==='condition')clearTracks();
+  if(sourceKind==='image')clearTracks();
   sourceKind='camera';
   for(const t of tracks.items.values())t.lastSeen=now();
-  sourceImage=null; conditionOnly=null; stillView=false; liveScanning=true; liveSession++; updateTimes=[]; resetDiscovery();
+  sourceImage=null; stillView=false; liveScanning=true; liveSession++; updateTimes=[]; resetDiscovery();
   $('image-stage').hidden=true; $('camera-panel').hidden=false;
   $('image-title').textContent='Live camera'; $('scan-button').textContent='Pause live scan';
   $('live-dot').classList.add('active'); $('live-status-text').textContent='Live';
   say('Each colour is one item. Cards disappear 3 seconds after the item leaves view.');
-  detectLive(liveSession);
+  revealScanner(); detectLive(liveSession);
 }
 function preferredCamera(devices) {
   return devices.find(d=>/facetime|macbook.*camera|built.?in|integrated|internal/i.test(d.label) && !/iphone|continuity/i.test(d.label));
@@ -246,7 +246,7 @@ function resetDiscovery() { searchedViews.clear(); searchRegions=[]; searchView=
 function clearTracks() {
   resetDiscovery();
   for(const t of tracks.items.values())releaseThumb(t.thumbnail);
-  tracks.clear(); cards.clear(); conditionOnly=null; latestFrame=null; resetCloseup();
+  tracks.clear(); cards.clear(); latestFrame=null; resetCloseup();
   $('track-list').replaceChildren(); $('live-overlay').replaceChildren();
   document.getElementById('still-overlay')?.replaceChildren(); render();
   say('Tracks cleared. New items get new IDs.');
@@ -294,7 +294,7 @@ function updateCard(t,time) {
   c.card.classList.toggle('absent',!t.current);
   c.title.textContent=` ${typeTitle(type)}`;
   if(t.thumbnail){c.thumb.hidden=false;if(c.thumb.getAttribute('src')!==t.thumbnail)c.thumb.src=t.thumbnail;}
-  const checks=trackChecklist(t,time,{still:stillView,markAvailable,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked});
+  const checks=trackChecklist(t,time,{still:stillView,markAvailable,conditionAvailable,conditionClasses});
   checks.forEach((check,i)=>{const row=c.rows[i];row.row.className=`item-check ${check.state}`;
     if(row.icon.dataset.state!==check.state){row.icon.dataset.state=check.state;row.icon.innerHTML=`<svg aria-hidden="true"><use href="#s-${check.state}"/></svg>`;}
     const stateWord={pass:'passed',fail:'failed',warn:'needs a look',working:'checking',unavailable:'not available'}[check.state] || 'waiting';
@@ -307,7 +307,7 @@ function updateCard(t,time) {
   c.verdict.dataset.verdict=v.verdict; c.verdict.textContent=`${VERDICT_COPY[v.verdict]}: ${v.reason}`;
   c.title.textContent=` ${verdictTitle(v,type)}`;
   c.summary.dataset.state=state; c.card.dataset.state=state; c.card.dataset.group=groupOf(state);
-  const meter=trackMeter(t,time,{still:stillView,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked});
+  const meter=trackMeter(t,time,{still:stillView,conditionAvailable,conditionClasses});
   const measured=meter?.kind==='damage', meterName=measured?'Damage':'Crushed-shape confidence';
   c.damageLabel.textContent=meterName; c.damageBar.setAttribute('aria-label',meterName);
   c.damage.dataset.level=meter?.level || 'none';
@@ -346,7 +346,7 @@ function outline(overlay,box,colour,kind='container',polygon=null) {
 }
 function renderCameraGuidance(items,hints) {
   const panel=$('camera-guidance');
-  panel.hidden=Boolean(conditionOnly) || !(cameraStream || sourceImage);
+  panel.hidden=!(cameraStream || sourceImage);
   const rows=items.filter(t=>hints.get(t.id) && hints.get(t.id).code!=='checking')
     .map(t=>({text:`#${String(t.id).padStart(2,'0')} · ${hints.get(t.id).message}`,colour:t.colour}));
   if(!rows.length)rows.push({text:!items.length?'Place containers fully in view with space between them':
@@ -367,8 +367,8 @@ function render() {
   if(diagnostics)stages.textContent=`Detection at ${diagnostics.full_frame_imgsz}px · `+
     Object.entries(diagnostics.counts).map(([name,count])=>`${name.replaceAll('_',' ')}: ${count}`).join(' · ');
   $('count').textContent=String(inView.length); $('tracked-count').textContent=String(items.length);
-  $('register-count').textContent=items.length; $('report-button').disabled=!items.length && !conditionOnly && !batch.size;
-  const saveable=conditionOnly?[]:items.filter(t=>t.current || t.seenInLatest), fresh=saveable.filter(t=>!t.batchKey).length;
+  $('register-count').textContent=items.length; $('report-button').disabled=!items.length && !batch.size;
+  const saveable=items.filter(t=>t.current || t.seenInLatest), fresh=saveable.filter(t=>!t.batchKey).length;
   $('add-batch-button').disabled=!saveable.length || sourceBusy;
   $('add-batch-button').textContent=fresh?`Add ${fresh} item${fresh===1?'':'s'} to batch`:
     saveable.length?`Update ${saveable.length} item${saveable.length===1?'':'s'} in batch`:'Add items to batch';
@@ -378,7 +378,7 @@ function render() {
   const hints=new Map(items.map(t=>[t.id,updateCard(t,time)]));
   renderCameraGuidance(inView,hints);
   lastItems=items; renderSummary();
-  if(!items.length && !conditionOnly) {
+  if(!items.length) {
     const empty=element('div','empty-register');empty.innerHTML='<svg class="empty-icon" aria-hidden="true"><use href="#i-bottle"/></svg>';
     empty.append(element('strong','','No containers yet'),element('p','','Place containers fully in view with space between them and labels facing the camera.'));$('track-list').append(empty);
   }
@@ -390,8 +390,13 @@ function render() {
           outline(overlay,region.box,t.colour,region.kind);}
   }
 }
+// On a portrait phone, bring the pinned feed to the top so results show beneath it without a swipe.
+function revealScanner() {
+  if(typeof matchMedia!=='function' || !matchMedia('(max-width: 820px) and (orientation: portrait)').matches)return;
+  document.querySelector('.visual-panel').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+}
 function showImage(image,title) {
-  sourceImage=image; stillView=true; $('camera-panel').hidden=true;
+  revealScanner(); sourceImage=image; stillView=true; $('camera-panel').hidden=true;
   const [width,height]=sourceSize(image);$('image-stage').style.setProperty('--source-ratio',width/height); $('image-stage').hidden=false;
   $('image-stage').replaceChildren(image,element('div','overlay')); $('image-stage').lastChild.id='still-overlay';
   $('image-title').textContent=title; $('live-status-text').textContent='Still image';
@@ -465,7 +470,7 @@ function addToBatch(source) {
   for(const t of tracks.visible(time,true)) {
     if(!(t.current || t.seenInLatest))continue;
     const read=trackProduct(t,stillView), type=read.product?.container_class || t.type;
-    const checks=trackChecklist(t,time,{still:stillView,markAvailable,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked});
+    const checks=trackChecklist(t,time,{still:stillView,markAvailable,conditionAvailable,conditionClasses});
     const damage=trackDamage(t);
     // Adding the same live track again updates its record instead of counting it twice.
     let record=t.batchKey && batch.get(t.batchKey);
@@ -474,7 +479,7 @@ function addToBatch(source) {
     Object.assign(record,{source,colour:t.colour,type,title:verdictTitle(verdict,type),state:itemState(checks,damage),damage,verdict,
       checks:checks.map(({name,state,detail})=>({name,state,detail})),barcode:read.code,product:read.product?.name || null,
       container_shape:t.condition || null,
-      crushed_shape_confidence_percent:trackShapeConfidence(t,time,{still:stillView,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked}),
+      crushed_shape_confidence_percent:trackShapeConfidence(t,time,{still:stillView,conditionAvailable,conditionClasses}),
       thumbnail:t.thumbnail || null,saved_at:new Date().toISOString()});
     if(record.thumbnail)batchThumbs.add(record.thumbnail);
     batch.set(record.key,record);
@@ -554,31 +559,16 @@ function setFilter(filter) {
   for(const name of ['all','problem','pass','checking'])$(`filter-${name}`).setAttribute('aria-pressed',String(name===filter));
   renderSummary();
 }
-async function testConditionPhoto(blob) {
-  sourceBusy=true; pauseLive();clearTracks();const session=liveSession, generation=tracks.generation;
-  try {
-    const image=await imageFromBlob(blob);if(session!==liveSession || generation!==tracks.generation)return;sourceKind='condition';showImage(image,'Bottle shape test');
-    const result=await requestImage(`/api/condition?regions=${encodeURIComponent('[[0,0,1,1]]')}&classes=${encodeURIComponent('["plastic_bottle"]')}`,blob);
-    if(session!==liveSession || generation!==tracks.generation)return;
-    conditionOnly=result;render();
-    const card=element('article','track-card');card.style.setProperty('--track-colour',TRACK_COLOURS[0]);
-    card.append(element('h3','','Bottle shape test'));
-    const item=result.observations?.[0];
-    card.append(element('p','message',Number.isFinite(item?.probabilities?.crushed)?`Crushed-shape confidence: ${Math.round(item.probabilities.crushed*100)}%`:'Shape confidence not available'));
-    card.append(element('p','detail-note',item?.reason || 'Experimental. Container, barcode, volume and mark were not assessed.'));
-    $('track-list').replaceChildren(card);say('Shape-only photo test. This does not verify a container or its label.');
-  }catch(error){if(session===liveSession)say(error.message);}finally{sourceBusy=false;}
-}
 function exportScan() {
   const report={schema_version:3,official_refund_decision:false,created_at:new Date().toISOString(),model:modelName,source_pixels:$('source-resolution').textContent,
-    acceptance_verified:false,emptiness_verified:false,condition_experimental:true,condition_photo_test:conditionOnly,
+    acceptance_verified:false,emptiness_verified:false,condition_experimental:true,
     items:tracks.visible(now(),stillView || !liveScanning).map(t=>{
-      const checks=trackChecklist(t,now(),{still:stillView,markAvailable,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked}),damage=trackDamage(t);
+      const checks=trackChecklist(t,now(),{still:stillView,markAvailable,conditionAvailable,conditionClasses}),damage=trackDamage(t);
       const type=trackProduct(t,stillView).product?.container_class || t.type;
       return {id:t.id,colour:t.colour,in_view:t.current,bbox:t.box,
       type:t.type,detector_score:t.score,barcode_reads:Object.fromEntries(t.codes),product:trackProduct(t,stillView).product,
       bcrs_mark:t.mark,container_shape:t.condition,bottle_shape:type==='plastic_bottle'?t.condition:null,
-      crushed_shape_confidence_percent:trackShapeConfidence(t,now(),{still:stillView,conditionAvailable,conditionClasses,conditionEnabled:$('condition-test').checked}),
+      crushed_shape_confidence_percent:trackShapeConfidence(t,now(),{still:stillView,conditionAvailable,conditionClasses}),
       damage,checks,verdict:itemVerdict(t,checks,damage)};}),
     ...(latestFrame?.diagnostics?{detection_diagnostics:latestFrame.diagnostics}:{}),
     batch:{summary:batchSummary(),items:[...batch.values()].map(({thumbnail,...record})=>record)}};
@@ -593,7 +583,6 @@ $('stop-camera-button').addEventListener('click',disconnectCamera);
 $('capture-button').addEventListener('click',captureStill);
 $('reset-button').addEventListener('click',clearTracks);
 $('report-button').addEventListener('click',exportScan);
-$('condition-test').addEventListener('change',render);
 $('file-input').addEventListener('change',async event=>{const files=[...event.target.files];event.target.value='';await openPhotos(files);});
 $('add-batch-button').addEventListener('click',()=>{
   const added=addToBatch(liveScanning?'Live camera':$('image-title').textContent || 'Camera');
@@ -613,7 +602,6 @@ $('compact-toggle').addEventListener('click',()=>{
   $('track-list').dataset.density=compact?'compact':'comfortable'; $('compact-toggle').setAttribute('aria-pressed',String(compact));
 });
 renderBatch(); setView('live');
-$('condition-photo').addEventListener('change',async event=>{const file=event.target.files[0];if(file)await testConditionPhoto(file);event.target.value='';});
 setInterval(()=>{if(liveScanning)render();},250);
 const clockTime=new Intl.DateTimeFormat('en-SG',{hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true});
 const clockDate=new Intl.DateTimeFormat('en-SG',{weekday:'short',day:'numeric',month:'short'});
@@ -626,7 +614,6 @@ tickClock();setInterval(tickClock,1000);
 fetch('/api/health').then(response=>response.json()).then(health=>{
   modelName=health.model;markAvailable=Boolean(health.experimental_mark_available);conditionAvailable=Boolean(health.experimental_condition_available);closeupAvailable=Boolean(health.experimental_closeup_available);
   conditionClasses=health.experimental_condition_classes || (conditionAvailable?['plastic_bottle']:[]);
-  $('condition-note').textContent=conditionClasses.includes('metal_can')?'Bottle and can shape models loaded. Shape is not a damage percentage or an emptiness check.':'Bottle shape only; can shape model not loaded. Shape does not verify all damage or emptiness.';
   if(health.status!=='ready')say('The detection model is offline. Restart the scanner to load it.');
-  $('condition-controls').hidden=!conditionAvailable;render();
+  render();
 }).catch(()=>{say('The local analysis server is unavailable.');});

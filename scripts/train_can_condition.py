@@ -153,7 +153,7 @@ def run(manifest: Path, output: Path, *, epochs=30, base_weights=None, imagenet=
         report['test']=metrics(test_logits,ty,temperature)
     output.mkdir(parents=True)
     torch.save({'state_dict':best_state,'classes':list(CLASSES),'container_class':'metal_can',
-                'public_only':True,'source':data['source'],'threshold':.8,'temperature':temperature,
+                'public_only':data.get('public_only',True),'source':data['source'],'threshold':.8,'temperature':temperature,
                 'epoch':best_epoch,'license':data['license']},output/'best.pt')
     (output/'metrics.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
     (output/'split-manifest.json').write_text(json.dumps(splits,indent=2),encoding='utf-8')

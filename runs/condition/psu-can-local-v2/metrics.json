@@ -1,0 +1,247 @@
+{
+  "source": "https://web.cecs.pdx.edu/~singh/rcyc-web/recycle_data_shuffled.tar.gz + team can photos and webcam frames (data/raw/damaged-2026-11-14, single-item-2026-11-06)",
+  "license": "Not specified on inspected publisher pages; local research experiment only; redistribution not cleared; team images are private project data",
+  "seed": 3001,
+  "container_class": "metal_can",
+  "architecture": "MobileNetV3 Small; frozen bottle-transfer features; new classifier head",
+  "base_weights": "C:\\Users\\jwooh\\OneDrive\\Documents\\GitHub\\AAI3001-BCRS-Vision\\runs\\condition\\warp-mobilenet-v2\\best.pt",
+  "base_sha256": "852bc182ac2dc9f9b92addfb1159ccbb1ed5b835ae58d79c948a0eb27d0c7e8f",
+  "manifest_sha256": "c537e910d062fc14d5d5a7c6237e480fc5a56d89d88c25a3205eab732d14d887",
+  "split_counts": {
+    "train": {
+      "intact": 1527,
+      "crushed": 1550
+    },
+    "validation": {
+      "intact": 368,
+      "crushed": 368
+    },
+    "test": {
+      "intact": 460,
+      "crushed": 460
+    }
+  },
+  "best_epoch": 29,
+  "temperature": 1.0,
+  "threshold": 0.8,
+  "validation": {
+    "n": 736,
+    "accuracy": 0.9959239363670349,
+    "balanced_accuracy": 0.9959239130434783,
+    "confusion_true_rows_predicted_columns": [
+      [
+        367,
+        1
+      ],
+      [
+        2,
+        366
+      ]
+    ],
+    "accepted": 709,
+    "unclear": 27,
+    "accepted_accuracy": 1.0
+  },
+  "test": {
+    "n": 920,
+    "accuracy": 0.9945651888847351,
+    "balanced_accuracy": 0.9945652173913044,
+    "confusion_true_rows_predicted_columns": [
+      [
+        459,
+        1
+      ],
+      [
+        4,
+        456
+      ]
+    ],
+    "accepted": 887,
+    "unclear": 33,
+    "accepted_accuracy": 1.0
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.3045554802252714,
+      "validation_loss": 0.10458954423666,
+      "validation_balanced_accuracy": 0.9714673913043479
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.22680184036871037,
+      "validation_loss": 0.09100298583507538,
+      "validation_balanced_accuracy": 0.9823369565217391
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.2051880332627078,
+      "validation_loss": 0.0974830612540245,
+      "validation_balanced_accuracy": 0.9741847826086957
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.19681944180162533,
+      "validation_loss": 0.09102883189916611,
+      "validation_balanced_accuracy": 0.9782608695652174
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.1910186054879363,
+      "validation_loss": 0.07420743256807327,
+      "validation_balanced_accuracy": 0.9809782608695652
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.18117921217079863,
+      "validation_loss": 0.06840759515762329,
+      "validation_balanced_accuracy": 0.982336956521739
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.17684480852030066,
+      "validation_loss": 0.06870701164007187,
+      "validation_balanced_accuracy": 0.9864130434782609
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.17811344754281352,
+      "validation_loss": 0.07284633815288544,
+      "validation_balanced_accuracy": 0.9823369565217391
+    },
+    {
+      "epoch": 9,
+      "train_loss": 0.18429736559136098,
+      "validation_loss": 0.06946348398923874,
+      "validation_balanced_accuracy": 0.9850543478260869
+    },
+    {
+      "epoch": 10,
+      "train_loss": 0.17017639725480252,
+      "validation_loss": 0.0697493776679039,
+      "validation_balanced_accuracy": 0.9836956521739131
+    },
+    {
+      "epoch": 11,
+      "train_loss": 0.16736252002991908,
+      "validation_loss": 0.07381851971149445,
+      "validation_balanced_accuracy": 0.9850543478260869
+    },
+    {
+      "epoch": 12,
+      "train_loss": 0.16598378249217366,
+      "validation_loss": 0.06706840544939041,
+      "validation_balanced_accuracy": 0.9836956521739131
+    },
+    {
+      "epoch": 13,
+      "train_loss": 0.1663819141867566,
+      "validation_loss": 0.06277794390916824,
+      "validation_balanced_accuracy": 0.9877717391304348
+    },
+    {
+      "epoch": 14,
+      "train_loss": 0.1581986102532519,
+      "validation_loss": 0.057149533182382584,
+      "validation_balanced_accuracy": 0.9891304347826086
+    },
+    {
+      "epoch": 15,
+      "train_loss": 0.15569034099656343,
+      "validation_loss": 0.05798320099711418,
+      "validation_balanced_accuracy": 0.9918478260869565
+    },
+    {
+      "epoch": 16,
+      "train_loss": 0.1555509403091303,
+      "validation_loss": 0.05457744002342224,
+      "validation_balanced_accuracy": 0.9877717391304348
+    },
+    {
+      "epoch": 17,
+      "train_loss": 0.1523076492662278,
+      "validation_loss": 0.05542592331767082,
+      "validation_balanced_accuracy": 0.9904891304347826
+    },
+    {
+      "epoch": 18,
+      "train_loss": 0.15112678259659557,
+      "validation_loss": 0.06392224878072739,
+      "validation_balanced_accuracy": 0.9877717391304348
+    },
+    {
+      "epoch": 19,
+      "train_loss": 0.15909026054193884,
+      "validation_loss": 0.057312171906232834,
+      "validation_balanced_accuracy": 0.9891304347826086
+    },
+    {
+      "epoch": 20,
+      "train_loss": 0.1471560634854245,
+      "validation_loss": 0.05722185969352722,
+      "validation_balanced_accuracy": 0.9850543478260869
+    },
+    {
+      "epoch": 21,
+      "train_loss": 0.14779360212693168,
+      "validation_loss": 0.05793096125125885,
+      "validation_balanced_accuracy": 0.9864130434782609
+    },
+    {
+      "epoch": 22,
+      "train_loss": 0.14424490952863683,
+      "validation_loss": 0.048842109739780426,
+      "validation_balanced_accuracy": 0.9904891304347826
+    },
+    {
+      "epoch": 23,
+      "train_loss": 0.14293398560643159,
+      "validation_loss": 0.05434441566467285,
+      "validation_balanced_accuracy": 0.9932065217391304
+    },
+    {
+      "epoch": 24,
+      "train_loss": 0.14526904854036052,
+      "validation_loss": 0.05096482113003731,
+      "validation_balanced_accuracy": 0.9850543478260869
+    },
+    {
+      "epoch": 25,
+      "train_loss": 0.1428255055064616,
+      "validation_loss": 0.05090060457587242,
+      "validation_balanced_accuracy": 0.9864130434782609
+    },
+    {
+      "epoch": 26,
+      "train_loss": 0.1392823546485619,
+      "validation_loss": 0.055224087089300156,
+      "validation_balanced_accuracy": 0.9904891304347826
+    },
+    {
+      "epoch": 27,
+      "train_loss": 0.14026542231658468,
+      "validation_loss": 0.05329817906022072,
+      "validation_balanced_accuracy": 0.9918478260869565
+    },
+    {
+      "epoch": 28,
+      "train_loss": 0.14061243914922492,
+      "validation_loss": 0.058053821325302124,
+      "validation_balanced_accuracy": 0.9877717391304348
+    },
+    {
+      "epoch": 29,
+      "train_loss": 0.1375714384205821,
+      "validation_loss": 0.04783833399415016,
+      "validation_balanced_accuracy": 0.9959239130434783
+    },
+    {
+      "epoch": 30,
+      "train_loss": 0.13760836113959812,
+      "validation_loss": 0.0531746968626976,
+      "validation_balanced_accuracy": 0.9904891304347826
+    }
+  ],
+  "elapsed_seconds": 28.2,
+  "limitations": "Physical item IDs are unavailable. Near-duplicate grouping does not establish unseen-can or unseen-product independence. Both classes share a studio background. Intact means source non-crushed category, not damage-free. Local data: two damaged cans and three intact-can clips; frames of one clip are correlated."
+}

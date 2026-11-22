@@ -1237,8 +1237,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--product-catalog", type=Path, help="Optional photo-checked product-volume JSON catalog")
     parser.add_argument("--mark-weights", type=Path, help="BCRS mark detector; never establishes refund eligibility. "
                         "Default: the bcrs_mark model in configs/runtime-models.json")
-    parser.add_argument("--condition-weights", type=Path, help="Experimental public-only plastic bottle shape classifier. "
-                        "Default: the bottle_shape_experimental model in configs/runtime-models.json")
+    parser.add_argument("--condition-weights", type=Path, help="Experimental shape classifier: a bottle checkpoint or a "
+                        "merged bottle+can checkpoint. Default: runs/condition/shape-shared-v2/best.pt if present, "
+                        "else the bottle_shape_experimental model in configs/runtime-models.json")
     parser.add_argument("--closeup-weights", type=Path, help="Experimental bottle/can classifier for containers held close to the camera")
     parser.add_argument("--can-condition-weights", type=Path,
                         help="Can-shape checkpoint; auto-loads the local PSU pilot if present")
@@ -1252,9 +1253,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     bulk_weights = args.bulk_weights or manifest_weights("container_bulk")
     args.box_type = args.box_type or manifest_weights("box_type")
     args.mark_weights = args.mark_weights or manifest_weights("bcrs_mark")
-    args.condition_weights = args.condition_weights or manifest_weights("bottle_shape_experimental")
-    local_can_weights = REPO_ROOT / "runs/condition/psu-can-mobilenet-v1/best.pt"
-    args.can_condition_weights = args.can_condition_weights or (local_can_weights if local_can_weights.is_file() else None)
+    # Prefer the merged bottle+can model (scripts/merge_condition_models.py) when
+    # present and no shape weights were named; otherwise the separate pair.
+    local_shared_weights = REPO_ROOT / "runs/condition/shape-shared-v2/best.pt"
+    use_shared = not args.condition_weights and not args.can_condition_weights and local_shared_weights.is_file()
+    args.condition_weights = args.condition_weights or (
+        local_shared_weights if use_shared else manifest_weights("bottle_shape_experimental"))
+    local_can_weights = REPO_ROOT / "runs/condition/psu-can-local-v2/best.pt"
+    args.can_condition_weights = args.can_condition_weights or (
+        local_can_weights if not use_shared and local_can_weights.is_file() else None)
     from bcrs_vision.onnx_runtime import cpu_quota, limit_yolo_threads, onnx_weights
     threads = args.threads or cpu_quota()
     if threads:
@@ -1268,7 +1275,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"Container model: {weights}\nBulk still model: {bulk_weights}\nBox check: {args.box_type}\n"
           f"Mark model: {args.mark_weights}\n"
           f"Shape model: {args.condition_weights}{' (onnx)' if args.onnx else ''}\n"
-          f"Can shape model: {args.can_condition_weights or 'not loaded'}{' (onnx)' if args.onnx and args.can_condition_weights else ''}\n"
+          f"Can shape model: {args.can_condition_weights or ('in the shared shape model' if use_shared else 'not loaded')}{' (onnx)' if args.onnx and args.can_condition_weights else ''}\n"
           f"CPU threads: {threads or 'library default'}", flush=True)
     detector = UltralyticsDetector(
         weights,

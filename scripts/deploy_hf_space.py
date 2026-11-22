@@ -18,7 +18,9 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "configs/runtime-models.json"
 SPACE_FILES = ROOT / "deploy/huggingface"
-CAN_MODEL_PATH = Path("runs/condition/psu-can-mobilenet-v1/best.pt")
+CAN_MODEL_PATH = Path("runs/condition/psu-can-local-v2/best.pt")
+# The scanner loads a merged bottle+can model from here when the file exists.
+SHARED_SHAPE_PATH = Path("runs/condition/shape-shared-v2/best.pt")
 PYTORCH_ROLES = {"box_type"}  # run in PyTorch on the Space, so they have no ONNX export
 
 
@@ -44,15 +46,18 @@ def onnx_exports(models: list[Path]) -> list[Path]:
 
 
 def stage(target: Path, root: Path = ROOT, onnx: bool = True,
-          can_condition_weights: Path | None = None) -> list[str]:
+          can_condition_weights: Path | None = None, shared_condition_weights: Path | None = None) -> list[str]:
     """Copy the Space contents into ``target`` and return their relative paths."""
     optional_models = []
-    if can_condition_weights is not None:
-        if can_condition_weights.suffix != ".pt" or not can_condition_weights.is_file():
-            raise ValueError("--can-condition-weights must name an existing .pt can checkpoint")
-        optional_models.append((can_condition_weights, CAN_MODEL_PATH))
+    for weights, destination, flag in ((can_condition_weights, CAN_MODEL_PATH, "--can-condition-weights"),
+                                       (shared_condition_weights, SHARED_SHAPE_PATH, "--shared-condition-weights")):
+        if weights is None:
+            continue
+        if weights.suffix != ".pt" or not weights.is_file():
+            raise ValueError(f"{flag} must name an existing .pt checkpoint")
+        optional_models.append((weights, destination))
         if onnx:
-            optional_models.append((onnx_exports([can_condition_weights])[0], CAN_MODEL_PATH.with_suffix(".onnx")))
+            optional_models.append((onnx_exports([weights])[0], destination.with_suffix(".onnx")))
     shutil.copy2(SPACE_FILES / "Dockerfile", target / "Dockerfile")
     shutil.copy2(SPACE_FILES / "README.md", target / "README.md")
     shutil.copytree(root / "src/bcrs_vision", target / "src/bcrs_vision",
@@ -76,10 +81,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--dry-run", action="store_true", help="List the staged files without uploading")
     parser.add_argument("--can-condition-weights", type=Path,
                         help="Explicitly include a local can checkpoint and its ONNX export; check redistribution permission first")
+    parser.add_argument("--shared-condition-weights", type=Path,
+                        help="Include a merged bottle+can checkpoint (scripts/merge_condition_models.py) and its ONNX "
+                        "export; it contains the can head, so check redistribution permission first")
     args = parser.parse_args(argv)
 
     with tempfile.TemporaryDirectory() as staging:
-        files = stage(Path(staging), can_condition_weights=args.can_condition_weights)
+        files = stage(Path(staging), can_condition_weights=args.can_condition_weights,
+                      shared_condition_weights=args.shared_condition_weights)
         print(f"Staged {len(files)} files for {args.space_id}")
         if args.dry_run:
             print("\n".join(files))
