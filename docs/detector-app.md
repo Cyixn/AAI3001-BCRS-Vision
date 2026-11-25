@@ -64,6 +64,12 @@ boxes. It is an interface test, not a model validation run.
   needing a look. Without a measured figure, the same slot shows the
   crushed-shape confidence (below) in neutral colours. The crushed/intact
   probability is never shown or exported as damage.
+- **Verdict** on each card is *Accepted* only when a barcode is read and the
+  BCRS mark is seen next to it. The barcode does not need to be in the product
+  list. When it is listed, a camera type that contradicts the listing gives
+  *Rejected*, and a volume outside 150 ml to 3 L gives *try again*. Damage or a
+  crushed shape alone does not block acceptance; it only matters when it stops
+  the barcode or mark being read.
 - **Export scan** downloads a version-2 JSON report with separate per-item
   barcode reads, product records, mark and shape observations, damage and
   checklist states, plus a `batch` block (summary and saved items). The report

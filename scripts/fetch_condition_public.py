@@ -3,6 +3,7 @@
 WaRP's -full label means air-filled/not flat, not guaranteed undamaged.
 Kaggle publisher metadata declares CC0. No user or team images are used.
 """
+import argparse
 import concurrent.futures
 import hashlib
 import json
@@ -23,6 +24,10 @@ def read(url):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--cap", type=int, default=250, help="Training crops per category; 0 keeps all")
+    parser.add_argument("--manifest", type=Path, default=ROOT / "manifest.json")
+    args = parser.parse_args()
     ROOT.mkdir(parents=True, exist_ok=True)
     tree = json.loads(read(f"https://api.github.com/repos/AIRI-Institute/WaRP/git/trees/{COMMIT}?recursive=1"))
     groups = {}
@@ -38,7 +43,7 @@ def main():
     rng = random.Random(3001)
     for (split, category), candidates in sorted(groups.items()):
         rng.shuffle(candidates)
-        paths.extend(candidates[:250] if split == "train_crops" else candidates)
+        paths.extend(candidates[:args.cap or None] if split == "train_crops" else candidates)
 
     def fetch(path):
         target = ROOT / path
@@ -68,9 +73,9 @@ def main():
         raise RuntimeError("Dataset license changed; review before training")
     (ROOT / "publisher-metadata.json").write_text(json.dumps(publisher, indent=2))
     (ROOT / "README.md").write_bytes(read(f"https://raw.githubusercontent.com/AIRI-Institute/WaRP/{COMMIT}/README.md"))
-    (ROOT / "manifest.json").write_text(json.dumps({"source": "https://github.com/AIRI-Institute/WaRP",
+    args.manifest.write_text(json.dumps({"source": "https://github.com/AIRI-Institute/WaRP",
         "commit": COMMIT, "license": publisher["licenseName"], "license_metadata_url": license_url,
-        "seed": 3001, "train_cap_per_original_category": 250, "records": records}, indent=2))
+        "seed": 3001, "train_cap_per_original_category": args.cap or None, "records": records}, indent=2))
     print(f"Downloaded {len(records)} public bottle crops", flush=True)
 
 

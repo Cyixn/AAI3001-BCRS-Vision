@@ -67,11 +67,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--epochs", type=int, default=12)
     parser.add_argument("--device", default="mps")
+    parser.add_argument("--manifest", type=Path, default=Path("data/external/condition-public/warp/manifest.json"))
     parser.add_argument("--output", type=Path, default=Path("runs/condition/warp-mobilenet-v1"))
     args = parser.parse_args()
     torch.set_num_threads(3)
     random.seed(3001); torch.manual_seed(3001)
-    manifest = Path("data/external/condition-public/warp/manifest.json")
+    manifest = args.manifest
     data = json.loads(manifest.read_text())
     records = data["records"]
     # Exact duplicates across the original test and training pools are removed
