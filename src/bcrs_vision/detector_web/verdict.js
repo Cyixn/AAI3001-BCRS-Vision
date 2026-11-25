@@ -1,8 +1,8 @@
 "use strict";
 
 // Machine-style verdict, mirroring the BCRS reverse vending machine:
-// accept only a listed barcode with the mark next to it; reject a swapped
-// label; everything else is "try again". The camera alone never accepts.
+// accept a readable barcode with the BCRS mark next to it; reject a swapped
+// label on a listed product; everything else is "try again". The camera alone never accepts.
 const verdictProduct = typeof trackProduct === "function" ? trackProduct
   : require("./container-tracks.js").trackProduct;
 
@@ -35,20 +35,23 @@ function containerVerdict(t, {still = false, markAvailable = true, frameSize = [
   const listedType = read.product?.container_class || null, cameraType = t.type || null;
   const out = (verdict, reason) => ({verdict, reason, listedType, cameraType});
   if (!read.code) return out("try_again", "barcode not read");
-  if (!read.product) return out("try_again", "barcode not in the product list");
-  if (cameraContradicts(t, listedType, {still})) {
-    const seen = typeWord(listedType === "metal_can" ? "plastic_bottle" : "metal_can");
-    return out("rejected", `barcode says ${typeWord(listedType)}, camera sees ${seen}`);
+  // Most EANs are not in the product list, so a listing is optional. When there
+  // is one, the swapped-label and volume checks still apply.
+  if (listedType) {
+    if (cameraContradicts(t, listedType, {still})) {
+      const seen = typeWord(listedType === "metal_can" ? "plastic_bottle" : "metal_can");
+      return out("rejected", `barcode says ${typeWord(listedType)}, camera sees ${seen}`);
+    }
+    if (cameraType && cameraType !== listedType) return out("try_again", "camera is unsure of the type");
+    if (!still && (t.typeVotes || []).length < 6) return out("try_again", "still checking the type");
   }
-  if (cameraType && cameraType !== listedType) return out("try_again", "camera is unsure of the type");
-  if (!still && (t.typeVotes || []).length < 6) return out("try_again", "still checking the type");
   if (!markAvailable) return out("try_again", "mark check is off");
   if (!markNextToBarcode(t.mark, t.codeBoxes?.get(read.code), frameSize))
     return out("try_again", "BCRS mark not seen next to the barcode");
-  const problem = checks.find(c => c.state === "fail" || c.state === "warn");
+  // Damage only matters when it stops the barcode or mark being read (both checked above).
+  const problem = checks.find(c => c.state === "fail");
   if (problem) return out("try_again", `${problem.name}: ${problem.detail || problem.state}`);
-  if (damage?.level === "heavy") return out("try_again", "heavy damage");
-  return out("accepted", "listed barcode with the BCRS mark next to it");
+  return out("accepted", "barcode read with the BCRS mark next to it");
 }
 
 if (typeof module !== "undefined") module.exports = {cameraContradicts, markNextToBarcode, containerVerdict, VERDICT_COPY, typeWord};

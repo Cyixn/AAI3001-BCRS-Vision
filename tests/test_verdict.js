@@ -25,9 +25,13 @@ test('accepts listed code with mark next to barcode',()=>{
   const v=containerVerdict(track(),opts());
   assert.equal(v.verdict,'accepted');assert.equal(v.listedType,'metal_can');assert.equal(v.cameraType,'metal_can');
 });
-test('unknown barcode is try_again even if camera is sure',()=>{
-  const v=containerVerdict(track({listed:false,typeVotes:votes(9,'plastic_bottle',.95)}),opts());
-  assert.equal(v.verdict,'try_again');assert.match(v.reason,/not in the product list/);assert.equal(v.listedType,null);
+test('unlisted barcode with the mark next to it is accepted, whatever the camera type',()=>{
+  const v=containerVerdict(track({listed:false,type:'plastic_bottle',typeVotes:votes(9,'plastic_bottle',.95)}),opts());
+  assert.equal(v.verdict,'accepted');assert.equal(v.listedType,null);
+});
+test('unlisted barcode without the mark is try_again',()=>{
+  const v=containerVerdict(track({listed:false,mark:null}),opts());
+  assert.equal(v.verdict,'try_again');assert.match(v.reason,/BCRS mark not seen/);
 });
 test('no barcode read is try_again',()=>{
   const v=containerVerdict(track({reads:0}),opts());
@@ -131,14 +135,12 @@ test('volume fail is try_again',()=>{
   const v=containerVerdict(track(),opts({checks}));
   assert.equal(v.verdict,'try_again');assert.match(v.reason,/Volume/);
 });
-test('crushed warn is try_again',()=>{
+test('crushed shape alone does not block when barcode and mark are read',()=>{
   const checks=passChecks.map(c=>c.name==='Bottle shape'?{...c,state:'warn',detail:'Crushed'}:c);
-  const v=containerVerdict(track(),opts({checks}));
-  assert.equal(v.verdict,'try_again');assert.match(v.reason,/Bottle shape/);
+  assert.equal(containerVerdict(track(),opts({checks})).verdict,'accepted');
 });
-test('heavy damage is try_again',()=>{
-  const v=containerVerdict(track(),opts({damage:{percent:60,level:'heavy'}}));
-  assert.equal(v.verdict,'try_again');assert.match(v.reason,/damage/);
+test('heavy damage alone does not block when barcode and mark are read',()=>{
+  assert.equal(containerVerdict(track(),opts({damage:{percent:60,level:'heavy'}})).verdict,'accepted');
 });
 test('two different confirmed codes are try_again',()=>{
   const t=track();t.codes.set('EAN_13: 7777',2);
