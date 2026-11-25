@@ -1,5 +1,7 @@
 # Detector baseline training
 
+> **History.** This is a dated planning record, kept as written. For the final system see [System architecture](architecture.md) and the [documentation index](README.md).
+
 The first detector baseline uses the reconciled 50-image pilot dataset and a
 group-safe split. Images of the same physical container and capture session are
 kept in one split.

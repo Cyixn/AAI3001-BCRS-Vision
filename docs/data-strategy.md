@@ -1,5 +1,7 @@
 # Data strategy
 
+> **History.** This is a dated planning record, kept as written. For the final system see [System architecture](architecture.md) and the [documentation index](README.md).
+
 ## Decision
 
 The project will use a hybrid data strategy.

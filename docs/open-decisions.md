@@ -1,5 +1,7 @@
 # Project decisions and outstanding information
 
+> **History.** This is a dated planning record, kept as written. For the final system see [System architecture](architecture.md) and the [documentation index](README.md).
+
 ## Confirmed context
 
 - The lecturers indicated that the combined object-detection, image-classification, hosted-inference, and phone-capture concept was feasible for the module project.

@@ -1,5 +1,7 @@
 # Mid-trimester check-in demo — 8 October 2026
 
+> **History.** This is a dated planning record, kept as written. For the final system see [System architecture](architecture.md) and the [documentation index](README.md).
+
 ## Honest demo claim
 
 This is a **working local prototype for one container at a time**. It detects likely

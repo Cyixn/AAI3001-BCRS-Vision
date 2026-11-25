@@ -1,5 +1,7 @@
 # Pilot dataset collection plan
 
+> **History.** This is a dated planning record, kept as written. For the final system see [System architecture](architecture.md) and the [documentation index](README.md).
+
 ## Objective
 
 Collect enough varied data to test the annotation definitions and train a deliberately small detector baseline. The pilot is a quality-control exercise, not the final dataset.

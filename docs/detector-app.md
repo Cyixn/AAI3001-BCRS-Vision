@@ -1,29 +1,41 @@
-# Local BCRS Vision console
+# BCRS Vision scanner guide
 
 The scanner uses one multi-container workflow for both one item and a table of
-items. Run it locally with the container, mark and optional public-data shape
-checkpoints:
+items. Run it from the repository root:
 
-```bash
-PYTHONPATH=src .venv/bin/python -m bcrs_vision.detector_app --device mps --port 8768
+```powershell
+.\.venv\Scripts\python.exe -m bcrs_vision.detector_app --device 0 --port 8768
 ```
 
-Open <http://127.0.0.1:8768/>. On other hardware choose an available device.
-The container, mark and shape models come from
-[the runtime manifest](../configs/runtime-models.json) (`container`, `bcrs_mark`,
-`bottle_shape_experimental`); their paths are printed at startup. Override any of them with
-`--weights`, `--mark-weights` or `--condition-weights`.
+Open <http://127.0.0.1:8768/>. `--device` takes a GPU index, `mps` on Apple
+Silicon, or `cpu`. On macOS or Linux use `.venv/bin/python`.
+
+Models come from [the runtime manifest](../configs/runtime-models.json) and are
+all in Git with their hashes; their paths are printed at startup:
+
+| Role | Manifest role | Override |
+| --- | --- | --- |
+| Container detector (live) | `container` | `--weights` |
+| Container detector (stills and photos) | `container_bulk` | `--bulk-weights` |
+| Box check (bottle / can / other, live only) | `box_type` | `--box-type` |
+| BCRS mark detector | `bcrs_mark` | `--mark-weights` |
+| Bottle shape | `bottle_shape_experimental` | `--condition-weights` |
+| Can shape | `runs/condition/psu-can-local-v2/best.pt`, loaded if present | `--can-condition-weights` |
+
+If `runs/condition/shape-shared-v2/best.pt` exists (built by
+`scripts/merge_condition_models.py`) and no shape weights are passed, it replaces
+the two shape models; see [Shape check](#shape-check). The bundled product list
+(`src/bcrs_vision/product_catalog.json`) loads by default; `--product-catalog`
+points at another one.
+
 Container boxes are shown from 30% confidence (`--display-confidence`, default 0.30);
 weaker proposals still guide the search but are not drawn. See
 [the retrain note](experiments/catalog-negatives-retrain-2026-10-27.md) for why.
-These three checkpoints and the YuNet asset are included in
-Git; [the runtime manifest](../configs/runtime-models.json) records their hashes.
-Downloaded datasets and other training runs remain local. Face rejection
-uses the bundled OpenCV Zoo YuNet model; it removes face-centred container
-proposals rather than adding a face class to the bottle model.
+Face rejection uses the bundled OpenCV Zoo YuNet model; it removes face-centred
+container proposals rather than adding a face class to the detector.
 
 To inspect the interface without loading trained models, run
-`PYTHONPATH=src .venv/bin/python scripts/run_detector_ui_only.py --port 8768`.
+`.\.venv\Scripts\python.exe scripts/run_detector_ui_only.py --port 8768`.
 This uses the same multi-container console but deliberately returns no container
 boxes. It is an interface test, not a model validation run.
 
@@ -300,126 +312,44 @@ The approach follows the principle of inspecting smaller image regions at useful
 object scale ([Ultralytics sliced inference guidance](https://docs.ultralytics.com/guides/sahi-tiled-inference/));
 SAHI is not a dependency of this implementation.
 
-## Shape experiment
+## Shape check
 
-The scanner also auto-loads `runs/condition/psu-can-mobilenet-v1/best.pt` when
-present locally, or the explicit `--can-condition-weights` path. This is a
-separate Portland State can-shape experiment, not a replacement bottle model.
-`/api/health` advertises `experimental_condition_classes`; the browser schedules
-each detected item's crop only for its supported type. Mixed condition requests
-are routed to the corresponding models with original indexes preserved.
-When `runs/condition/shape-shared-v1/best.pt` exists (built by
-`scripts/merge_condition_models.py`) and no shape weights are passed, the
-scanner loads that single file instead: one shared backbone with a bottle head
-and a can head, each keeping its own temperature and threshold, so a frame's
-bottles and cans share one backbone pass.
+Each bottle or can crop goes to a MobileNetV3-Small shape classifier with two
+heads that share one frozen backbone:
 
-Bottle and can cards show a **Crushed-shape confidence** meter using the model's
-`probabilities.crushed`, rather than the probability of whichever class won.
-For example, 95% confidence in non-crushed shape becomes a 5% crushed-shape
-score. This is a model score, not a physical damage percentage or a calibrated
-probability of damage in arbitrary webcam scenes. Middle/uncertain scores remain
-visible with an uncertainty note; poor-quality crops, expired live results,
-disabled checks and mismatched container types show no numeric score.
-Internal categorical decisions and verdict thresholds are unchanged.
+- **Bottles:** `warp-mobilenet-v2`, trained only on public WaRP-C plastic-bottle
+  crops, where "crushed" means flattened on a sorting belt
+  ([public bottle pilot](experiments/condition-public-2026-10-08.md)).
+- **Cans:** `psu-can-local-v2`, a head trained on that backbone with Portland
+  State can images plus team can photos and webcam frames
+  ([can retrain](experiments/can-condition-local-2026-11-22.md)).
 
-Missing can weights leave that check unavailable without preventing bottle
-scanning. Batch summaries show the saved per-item score; scan/batch exports add
-`crushed_shape_confidence_percent` separately from the physical `damage` field,
-which is never derived from class confidence. Model/type evidence remains in
-`container_shape`; the legacy `bottle_shape` export field is empty for cans.
-The shape check is always on whenever a shape model is loaded; there is no
-toggle or bottle-only photo test in the page. Can assessment requires
-a detected, sufficiently detailed can crop and cannot recover a missed detector
-proposal. See [the can experiment](experiments/psu-can-condition.md) for source,
-results and limitations. Can weights and source images are local, ignored data;
-a fresh clone requires preparing/training the experiment or an authorised copy.
+With `runs/condition/shape-shared-v2/best.pt` present (from
+`scripts/merge_condition_models.py`), both heads load from one file and a frame's
+bottles and cans share one backbone pass; scores are identical to the separate
+files. `/api/health` lists the types that have a shape model in
+`experimental_condition_classes`, and the browser only sends crops of those types.
+Without a can model, the can check shows as unavailable and bottles still work.
 
-The shape classifier is MobileNetV3 Small trained solely on public WaRP-C
-plastic-bottle crops. Its labels describe unflattened versus crushed/flattened
-shape. Validation, training details and limits are in
-[the public-data experiment](experiments/condition-public-2026-10-08.md).
-Scores below 0.80 or unsuitable crops return unclear; a live observation expires
-if it cannot be refreshed for three seconds. A captured-still observation
-persists until a new assessment.
-Wide bottle crops are turned 90 degrees once before shape classification to
-match an upright view. This is deterministic, not a search for the highest score.
+Scores below 0.80 or unsuitable crops (too small or blurred) return unclear. A
+live result expires if it is not refreshed for three seconds; a still's result
+stays until the next assessment. Wide crops are turned 90 degrees once before
+classification to match an upright view.
+
+Cards show a **Crushed-shape confidence** meter from `probabilities.crushed`
+(95% confidence in intact shape shows as 5%). It is a model score, not a damage
+percentage. Exports keep it in `crushed_shape_confidence_percent`, separate from
+the `damage` field, which is only filled when a model reports a measured damage
+figure. Type evidence is in `container_shape`; the legacy `bottle_shape` field
+is empty for cans.
+
+**The shape result does not affect the verdict.** A crushed result or heavy damage
+marks the card as needing a look, but acceptance depends only on the barcode and
+mark being read. On team photos the bottle model caught none of 9 damaged
+bottles ([condition baseline](experiments/condition-baseline-2026-11-14.md)), so
+treat the meter as a hint. A bottle model trained on the full WaRP set was tried
+and not adopted ([full-WaRP retrain](experiments/warp-full-retrain-2026-11-25.md)).
 
 No human-assisted screening form is present. Empty contents behind an opaque
 wrapper cannot be confirmed by this RGB camera. Damage predictions are not an
 official scheme rejection rule, and the RVM makes the acceptance decision.
-
-## Validation of the console update (8 October)
-
-Automated checks cover five independent tracks, reordered/moved detections,
-per-item codes and catalogue products, neighbouring evidence rejection, three
-second expiry, reset/late-response safety, native crop mapping, fair detail
-scheduling, label-free overlays and captured-still condition retention.
-
-Real-model replay uses saved screenshots and a synthetic layout made from five
-existing bottle photos; neither is a five-bottle live-camera acceptance test.
-The face-only replay has no displayed container. Angled hand/bottle recovery
-retains a real bottle proposal. The composite currently misses its crushed
-bottle; remaining small-object detection and tiny-barcode decoding are model/
-capture limitations, not solved by the UI. No screenshots were used for training
-in this update. The other saved container checkpoints were compared and not
-selected because they regressed these cases.
-
-## Camera and update regression (2026-10-08)
-
-The previous app received 1080×1920 from the browser; after explicit landscape
-constraints, the current MacBook Air Camera supplied 1920×1080. Live empty-scene
-updates measured roughly 18.5 Hz versus 7.5 Hz before. This is not a guaranteed
-rate for five objects or while the GPU is busy with mark/condition inference.
-A previous 1280-pixel five-photo fixture measured a warm median HTTP round trip
-of 29.0 ms for the frequent path versus 118.6 ms before. That earlier frequent
-path found fewer small items. It has now been replaced by progressive search,
-as described above. No retraining or confidence inflation is involved.
-
-## Horizontal and small-sample regression (2026-10-08)
-
-Four supplied camera regions were replayed through the actual local MPS models.
-The horizontal and smallest examples originally returned zero containers; the
-updated still path returns one bottle in each of the four examples. The browser
-replay of the horizontal image decodes EAN-13 9336243003951, looks up 425 ml,
-outlines the mark at 61%, and reports intact shape at 89%. It shows **4/5**,
-because the mark remains below the unchanged 75% threshold. The smallest image
-now shows a bottle at 52%, localized barcode bars and intact shape at 93%, but
-barcode digits and the mark remain unresolved (**2/5**).
-
-At a 1920-pixel upload edge, progressive HTTP replay measured median round trips
-of 45.85 ms for the horizontal example and 42.35 ms for the small example.
-Repeating their successful search contexts preserved actual detections. These
-are isolated replay request timings, not measured five-item live-camera rates.
-The existing five-photo composite now returns five bottle boxes; the face-only
-replay returns none. An old annotated microphone screenshot produced a false
-proposal around its embedded UI label. It is not a clean camera negative and
-does not establish microphone-scene accuracy. The update does not solve every
-background false positive or small-print detection case.
-
-102 Python and 45 JavaScript regression tests pass. Browser verification used
-the final local server and the supplied horizontal/small images. Screenshots
-are resampled evidence rather than native camera frames, and were not used for
-training. Five physical table samples still require a live acceptance test.
-
-### Additional sideways regression
-
-A subsequent 1412×796 camera-region screenshot still returned zero containers.
-The model's full rotated views scored too low and the tall crops cut across the
-bottle's length. Face rejection was not the cause. Native wide crops recover a
-plastic-bottle proposal at 38.5% in the still replay; the browser shows one
-container, a mark outline at 80%, and located barcode bars with unread digits.
-Type remains uncertain and shape is not assessed because the container class
-score is below its type-voting threshold. Thresholds were not lowered.
-
-Six repeats of the successful live search context each returned one proposal;
-the five warm HTTP requests had a 38.9 ms median. This excludes cold model
-startup, the detail worker, full search-cycle time and physical camera latency.
-The larger discovery sweep increases still-analysis cost and full search-cycle
-time; individual live updates still request only one extra crop. The earlier
-complete horizontal outline, small bottle, face-only negative and five-photo
-fixture were replayed again. 105 Python and 45 JavaScript tests pass after adding
-horizontal coverage and complete-versus-fragment regression checks.
-The composite returns five proposals, but one spans multiple samples; count
-alone does not establish correct five-item localization. This pre-existing
-composite failure remains, alongside the small-print and background limitations.

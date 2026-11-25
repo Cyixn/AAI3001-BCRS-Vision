@@ -1,5 +1,7 @@
 # Handoff: barcode-first verdict
 
+> **History.** This is a dated planning record, kept as written. For the final system see [System architecture](architecture.md) and the [documentation index](README.md).
+
 Date: 2026-10-28. Branch: `testing` (do not merge or push without the user's say-so).
 
 ## Start here

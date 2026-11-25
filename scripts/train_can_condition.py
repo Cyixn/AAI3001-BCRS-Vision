@@ -117,5 +117,7 @@ if __name__=='__main__':
     parser.add_argument('--manifest',type=Path,default=Path('data/external/condition-public/psu/manifest.json'))
     parser.add_argument('--output',type=Path,default=Path('runs/condition/psu-can-mobilenet-v1'))
     parser.add_argument('--epochs',type=int,default=30)
+    parser.add_argument('--base-weights',type=Path,help='Bottle checkpoint whose frozen backbone the can head is trained on. '
+                        'Default: bottle_shape_experimental in configs/runtime-models.json')
     args=parser.parse_args()
-    run(args.manifest,args.output,epochs=args.epochs)
+    run(args.manifest,args.output,epochs=args.epochs,base_weights=args.base_weights)

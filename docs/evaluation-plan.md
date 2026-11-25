@@ -1,5 +1,7 @@
 # Evaluation plan
 
+> **History.** This is a dated planning record, kept as written. For the final system see [System architecture](architecture.md) and the [documentation index](README.md).
+
 ## Evaluation principles
 
 - Use one frozen test set for final reporting.

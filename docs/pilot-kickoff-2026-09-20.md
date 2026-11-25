@@ -1,5 +1,7 @@
 # Pilot-data kickoff — 20 September 2026
 
+> **History.** This is a dated planning record, kept as written. For the final system see [System architecture](architecture.md) and the [documentation index](README.md).
+
 The initial team-Drive snapshot contained **241 image files** across five collector folders. C01 subsequently added 42 full-resolution phone originals, making 84 C01 files but still only 42 distinct C01 photographs. File counts are not counts of independent examples, physical containers, reviewed labels, or model-ready examples; other collectors may add more files after this snapshot.
 
 - C01: 42 Telegram-sized copies grouped into seven provisional physical-container folders (six views each), plus 42 corresponding full-resolution phone originals uploaded directly to the C01 Drive folder. The smaller copies are under ignored local `data/raw/C01/C01-S01/`; the originals are staged under ignored local `data/interim/C01-phone-originals/`. `data/interim/c01-original-to-telegram-map.csv` records a verified one-to-one pixel match. The seven draft boxes were transferred to the correctly oriented original dimensions in `data/annotations/c01-originals-first-pass-unreviewed.jsonl`; they remain unreviewed. Do not combine the original and Telegram copy as separate training examples. The originals contain location metadata and must not be committed or shared publicly without sanitising a derived copy.

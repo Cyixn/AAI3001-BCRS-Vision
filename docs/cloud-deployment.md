@@ -66,49 +66,39 @@ the server is ready when it prints `Detector app: http://0.0.0.0:7860`.
 Running the script again replaces the uploaded app files with the current
 branch's copies and triggers a rebuild.
 
-## Optional Portland State can confidence model
+## Optional can shape model
 
-The merged scanner supports both bottle and can shape models in PyTorch and
-ONNX Runtime. The can checkpoint remains a local, ignored experiment artifact;
-merging or cloning the code does not install it on the Space. By default the
-deployment script stages only manifest models and the phone UI reports can
-shape as unavailable. It never substitutes the bottle model for cans.
+By default the deployment script stages only the manifest models, so the Space
+has a bottle shape model and the phone page shows the can shape check as
+unavailable. It never uses the bottle model for cans.
 
-To prepare the optional can model locally:
+The can model (`runs/condition/psu-can-local-v2/best.pt`) is in Git but is not
+in the manifest, because it was trained on Portland State images (no licence
+found) and private team photos. **Confirm redistribution permission before
+uploading it to a public Space.** There are two ways to include it.
+
+Separate can file, staged at `runs/condition/psu-can-local-v2/best.*` where the
+server auto-loads it:
 
 ```powershell
-python scripts/export_onnx.py --can-condition-weights runs/condition/psu-can-mobilenet-v1/best.pt
-python scripts/deploy_hf_space.py <hf-username>/bcrs-vision --dry-run --can-condition-weights runs/condition/psu-can-mobilenet-v1/best.pt
+python scripts/export_onnx.py --can-condition-weights runs/condition/psu-can-local-v2/best.pt
+python scripts/deploy_hf_space.py <hf-username>/bcrs-vision --dry-run --can-condition-weights runs/condition/psu-can-local-v2/best.pt
 ```
 
-The explicit flag stages both the can checkpoint and its adjacent ONNX export
-at `runs/condition/psu-can-mobilenet-v1/best.*`, where the server auto-loads it.
-An alternate source checkpoint path is also supported. Missing ONNX exports
-fail staging with a useful error. The existing thread limits apply to both
-shape models. `/api/health` then advertises `metal_can` alongside
-`plastic_bottle`; the same phone UI displays crushed-shape confidence.
-
-Alternatively, ship one merged bottle+can file. The can head was trained on the
-bottle checkpoint's frozen backbone, so the merge stores that backbone once with
-both heads and gives identical scores (checked on 40 bottle and 40 can test
-images in PyTorch and ONNX). It writes `runs/condition/shape-shared-v1/best.pt`
-and its ONNX export, which the server prefers when present:
+Or one merged bottle+can file. The can head was trained on the bottle model's
+frozen backbone, so the merge stores that backbone once with both heads and gives
+identical scores. The server prefers it when present:
 
 ```powershell
 python scripts/merge_condition_models.py
-python scripts/deploy_hf_space.py <hf-username>/bcrs-vision --dry-run --shared-condition-weights runs/condition/shape-shared-v1/best.pt
+python scripts/deploy_hf_space.py <hf-username>/bcrs-vision --dry-run --shared-condition-weights runs/condition/shape-shared-v2/best.pt
 ```
 
-Pass `--can` to merge a different can checkpoint; the merge refuses one whose
-backbone differs from the bottle model's. The merged file contains the can
-head, so the redistribution caveat below applies to it too.
-
-Source-data and trained-weight redistribution permission has not been cleared
-for this experiment; see [the experiment record](experiments/psu-can-condition.md).
-Confirm permission before running an upload that includes these artifacts.
-After that, the upload uses the same command without `--dry-run`. No dataset
-images are staged. Scores remain experimental model confidence, not physical
-damage severity or validated phone-camera accuracy.
+`merge_condition_models.py` writes `runs/condition/shape-shared-v2/best.pt` and
+its ONNX export, and refuses a can checkpoint whose backbone differs from the
+bottle model's. Missing ONNX exports fail staging with an error. Drop `--dry-run`
+to upload. `/api/health` then lists `metal_can` alongside `plastic_bottle`.
+Scores are model confidence, not damage severity.
 
 ## Run the container settings locally
 

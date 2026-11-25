@@ -1,153 +1,123 @@
 # AAI3001 BCRS Vision
 
-INF3001 BCRS Vision is a computer-vision pre-screening system for Singapore's Beverage Container Return Scheme (BCRS). It is intended to help people handling many beverage containers identify obvious or likely return failures before travelling to, or occupying, a reverse vending machine.
+BCRS Vision is a camera scanner that pre-screens beverage containers for
+Singapore's Beverage Container Return Scheme (BCRS). Point a laptop webcam or
+phone at one container or a table of them, and the scanner finds each bottle and
+can, reads its barcode, looks for the BCRS Deposit Mark, and checks its shape.
+Each item gets its own verdict, so people returning many containers can spot
+likely failures before queuing at a reverse vending machine (RVM).
 
-The system does not replace the official BCRS acceptance process. It reports one of three outcomes for each detected container:
+The scanner does not replace the official process. The RVM makes the acceptance
+decision, and the scanner cannot tell whether a container is empty.
 
-- **Likely eligible**: the visible evidence is consistent with the configured pre-screening rules.
-- **Likely ineligible**: one or more visible conditions are inconsistent with those rules.
-- **Manual check required**: the image does not contain enough reliable evidence for a decision.
+## What the scanner decides
 
-## Problem scope
+Each detected container gets one of three verdicts:
 
-Official BCRS acceptance depends on the container material and volume, the BCRS Deposit Mark, an empty and uncrushed condition, and a barcode that can be scanned. Several of these properties cannot be confirmed reliably from an arbitrary RGB image. The project therefore focuses on visible pre-screening evidence and clearly communicates uncertainty.
+| Verdict | When |
+| --- | --- |
+| **Accepted** | Its barcode is read and the BCRS mark is seen next to the barcode. |
+| **Rejected** | The barcode is in the product list, but the camera clearly sees the other container type (a swapped label). |
+| **Not accepted, try again** | Anything else: no barcode read yet, no mark next to it, the camera still unsure, or a listed product outside 150 ml to 3 L. |
 
-The primary use case is batch screening for F&B outlets, hawker stalls, offices, event operators, cleaners, and other high-volume returners. Single-container scanning remains supported but is not the main design target.
+The barcode does not have to be in the bundled product list. Damage alone does
+not block acceptance; a damaged container fails only when the damage stops the
+barcode or the mark from being read. Shape and damage scores are still shown on
+each card, and can flag an item as needing a look. The rule is in
+[`verdict.js`](src/bcrs_vision/detector_web/verdict.js).
 
-## Proposed pipeline
-
-```text
-Image or video
-    |
-    v
-Container detector
-    |
-    v
-Individual container crops
-    |
-    v
-Attribute classifier
-    |
-    v
-Rule-based assessment
-    |
-    v
-Likely eligible / likely ineligible / manual check required
-```
-
-The initial detector will locate plastic beverage bottles and metal beverage cans. The classifier will estimate visible attributes such as container type, deformation, label condition, Deposit Mark visibility, barcode visibility, and visible residual liquid. A transparent rule layer will convert those observations into a pre-screening result and explanation.
-
-## Dataset strategy
-
-The assessed dataset will be built around images collected and annotated by the project team in Singapore. Public datasets may supplement detector pretraining and hard-negative experiments, but they will not replace the BCRS-specific dataset or appear in the final held-out test set.
-
-Data will be split by physical container and capture session. Frames or photographs of the same physical item must not appear across training, validation, and test sets.
-
-See [Data strategy](docs/data-strategy.md) and [Annotation guide](docs/annotation-guide.md).
-
-## Project components
-
-- Data acquisition, curation, annotation, and quality review
-- Object detection for individual containers in single-item and cluttered scenes
-- Multi-label classification of visible container attributes
-- Explainable rules with an explicit uncertain outcome
-- Local and cloud inference paths
-- A mobile-friendly interface for capture and result review
-- Model-level and end-to-end evaluation
-
-## Evaluation
-
-Detection will be evaluated with precision, recall, IoU, and mAP. Attribute classification will use per-label precision, recall, F1 score, and confusion analysis. The complete system will also be measured for false acceptance, false rejection, uncertain-result rate, latency, throughput, and performance under occlusion, glare, deformation, and increasing batch size.
-
-The final test set will remain untouched until model and threshold selection are complete.
-
-## Repository guide
+## How it works
 
 ```text
-configs/                 Dataset and experiment configuration
-data/                    Dataset instructions; image data is not committed by default
-docs/                    Scope, architecture, data, evaluation, and delivery plans
-notebooks/               Exploration and early experiments
-src/bcrs_vision/         Reusable application and inference code
-tests/                   Automated tests
+Camera frame or photo
+  -> container detector (bottles, cans) + face filter + box check
+  -> per-item tracking (ID and colour per container)
+  -> close-up crop of each item, sent to:
+       barcode reader (ZXing / OpenCV)
+       BCRS mark detector
+       shape classifier (intact / crushed)
+  -> per-item checklist and verdict
+  -> batch summary and JSON export
 ```
 
-- [Project scope](docs/project-scope.md)
-- [Approval abstract](docs/proposal/week-3-approval-abstract.md)
-- [Editable system flow diagram](docs/diagrams/bcrs-system-flow.drawio)
-- [System architecture](docs/architecture.md)
-- [Data strategy](docs/data-strategy.md)
-- [Annotation guide](docs/annotation-guide.md)
-- [Pilot collection plan](docs/pilot-collection-plan.md)
-- [Evaluation plan](docs/evaluation-plan.md)
-- [Assessment alignment](docs/assessment-alignment.md)
-- [Roadmap](docs/roadmap.md)
-- [Open decisions](docs/open-decisions.md)
-- [Baseline detector training](docs/baseline-training.md)
-- [First detector experiment](docs/experiments/pilot50-yolo26n-baseline.md)
-- [Local detector application](docs/detector-app.md)
-- [Cloud deployment](docs/cloud-deployment.md)
+See [System architecture](docs/architecture.md) for each stage.
 
-## Data-tool quick start
+## Models
 
-The repository includes dependency-free tools for validating annotations, generating leakage-safe splits, reporting dataset balance, and exporting detector labels in YOLO format.
+All checkpoints the scanner needs are in Git. Paths, sizes and SHA-256 hashes
+are in [`configs/runtime-models.json`](configs/runtime-models.json).
+
+| Role | Checkpoint | Record |
+| --- | --- | --- |
+| Container detector (YOLO, live and still) | `runs/detect/mix25negreal-s-seed3003/weights/best.pt` | [balanced retrain](docs/experiments/balanced-retrain-2026-11-06.md) |
+| Box check (bottle / can / other) | `runs/box_type/box-type-v3-detboxes/seed3002/best.pt` | [balanced retrain](docs/experiments/balanced-retrain-2026-11-06.md) |
+| BCRS mark detector (YOLO) | `runs/detect/deposit-mark-v4-1280-seed3001/weights/best.pt` | [mark v4](docs/experiments/deposit-mark-v4-2026-11-14.md) |
+| Bottle shape (MobileNetV3, WaRP) | `runs/condition/warp-mobilenet-v2/best.pt` | [public bottle pilot](docs/experiments/condition-public-2026-10-08.md) |
+| Can shape (MobileNetV3, Portland State + team cans) | `runs/condition/psu-can-local-v2/best.pt` | [can retrain](docs/experiments/can-condition-local-2026-11-22.md) |
+| Face filter (YuNet) | `src/bcrs_vision/models/face_detection_yunet_2023mar.onnx` | MIT, see `YUNET_LICENSE.txt` |
+
+The bottle and can shape models share one frozen backbone.
+`scripts/merge_condition_models.py` combines them into
+`runs/condition/shape-shared-v2/best.pt`, which gives the same scores with one
+backbone pass. The scanner uses the merged file when it exists, and otherwise
+loads the two files separately. A bottle model trained on the full WaRP set was
+tried and not adopted; see [the full-WaRP retrain](docs/experiments/warp-full-retrain-2026-11-25.md).
+
+Older checkpoints kept in Git for comparison: `pilot50-yolo26n-seed3001` (first
+detector), `drive-v2-negatives-seed3002`, `deposit-mark-oct1-v3-960` and
+`warp-mobilenet-v1`.
+
+## Run it
+
+Windows, from the repository root:
 
 ```powershell
 py -m venv .venv
 .venv\Scripts\Activate.ps1
-python -m pip install -e .
-python -m unittest discover -s tests -v
-bcrs-data validate data/examples/pilot-manifest.example.jsonl
-bcrs-data stats data/examples/pilot-manifest.example.jsonl
-bcrs-data inventory data/raw --output data/interim/pilot-intake.csv
+python -m pip install -e ".[train]"
+python -m bcrs_vision.detector_app --device 0 --port 8768
 ```
 
-To preview the annotation-to-assessment pipeline using local pilot files:
+Open <http://127.0.0.1:8768/>. Use `--device cpu` without an NVIDIA GPU, or
+`--device mps` on Apple Silicon. The full option list and the scanner's
+behaviour are in [the scanner guide](docs/detector-app.md).
+
+The hosted version runs the same server on a CPU Hugging Face Space with ONNX
+Runtime, so phones can use it over HTTPS. See [Cloud deployment](docs/cloud-deployment.md).
+
+Run the tests with:
 
 ```powershell
-bcrs-demo data/annotations/c01-originals-first-pass-unreviewed.jsonl --images-root data
+python -m unittest discover -s tests
+node --test tests/*.js
 ```
 
-Use `python` instead of `py` where that is the configured Python launcher. See [Dataset workflow](docs/dataset-workflow.md), [Local pilot preview](docs/local-pilot-demo.md), and [Contributing](CONTRIBUTING.md). The manifest-based demo requires local private image copies. The camera scanner includes the selected runtime checkpoints described below.
+Other command-line tools installed with the package: `bcrs-data` (validate
+annotations, leakage-safe splits, YOLO export), `bcrs-annotate` and
+`bcrs-mark-review` (labelling workbenches), and `bcrs-train`. See
+[Dataset workflow](docs/dataset-workflow.md) and [Annotation guide](docs/annotation-guide.md).
 
-## Included scanner models
+## Known limits
 
-The repository includes the three active `best.pt` checkpoints and the required
-YuNet face-filter asset. A fresh clone does not require copying these files from
-another machine:
+- **Damage.** The shape models learned public "flattened" vs "intact" images.
+  On team photos the bottle model caught none of 9 damaged bottles, and the can
+  model is unreliable on new cans
+  ([condition baseline](docs/experiments/condition-baseline-2026-11-14.md),
+  [can retrain](docs/experiments/can-condition-local-2026-11-22.md)). This is
+  why damage no longer decides the verdict.
+- **Small print.** Barcodes and marks need enough pixels and focus. Distant or
+  blurred items stay at "try again".
+- **Crowded scenes.** Tracking follows geometry, not identity. Touching or
+  crossing containers can swap or split IDs.
+- **Any readable barcode counts.** Because the product list is optional, a
+  non-beverage barcode next to a detected mark would be accepted.
+- **Emptiness and volume** cannot be confirmed from an RGB image. Volume is only
+  checked for barcodes in the product list.
 
-| Role | Checkpoint |
-| --- | --- |
-| Bottle/can detector | `runs/detect/mix25negreal-s-seed3003/weights/best.pt` |
-| BCRS mark detector | `runs/detect/deposit-mark-v4-1280-seed3001/weights/best.pt` |
-| Experimental intact/crushed shape classifier | `runs/condition/warp-mobilenet-v1/best.pt` |
-| Face-proposal rejection | `src/bcrs_vision/models/face_detection_yunet_2023mar.onnx` |
+## Documentation
 
-Checksums and exact sizes are recorded in [the runtime model manifest](configs/runtime-models.json).
-The earlier detector, `runs/detect/pilot50-yolo26n-seed3001/weights/best.pt`, stays in
-Git as the starting point and comparison baseline; see
-[the retrain note](docs/experiments/catalog-negatives-retrain-2026-10-27.md).
-These selected files are intentionally tracked despite the general model/run
-ignore rules. Raw images, downloaded datasets, caches, optimizer checkpoints and
-unused training runs are not included. Model files retain their upstream model
-and training-data licensing requirements; YuNet's MIT notice is in
-`src/bcrs_vision/models/YUNET_LICENSE.txt`.
-
-Install the inference dependencies with `python -m pip install -e '.[train]'`,
-then follow [the scanner launch instructions](docs/detector-app.md). Use `--device
-cpu` instead of `--device mps` on machines without Apple GPU support. The current
-scanner uses one multi-container workflow, independent per-item checklists and
-an experimental shape classifier; it does not verify empty contents or RVM
-acceptance. Its remaining detection and small-print limitations are documented
-in the scanner notes.
-
-## Current status
-
-The first 50-image annotation trial has been reviewed and reconciled. A frozen,
-group-safe pilot split contains 30 training, 10 validation, and 10 test images,
-and the reproducible detector-baseline command is now available. Additional
-team samples will be incorporated into a new dataset version without changing
-this first comparison point. See [Baseline detector training](docs/baseline-training.md).
+[docs/README.md](docs/README.md) lists every document and marks which describe
+the final system and which are dated history (plans, experiments, check-ins).
 
 ## Team
 
@@ -157,13 +127,20 @@ this first comparison point. See [Baseline detector training](docs/baseline-trai
 - Lionel Lim Jin Rong
 - Woo Han Cong Justin
 
+## Data and licensing
+
+No project licence has been selected. Raw images, downloaded datasets and
+unused training runs are not committed.
+
+- WaRP-C bottle crops are CC0.
+- No licence was found for the Portland State recycling dataset, and the can
+  shape model also uses private team photos. `psu-can-local-v2` and anything
+  merged from it should not be redistributed until that is cleared.
+- Ultralytics (YOLO) is AGPL-3.0.
+
 ## External references
 
 - [NEA BCRS consumer guidance](https://www.nea.gov.sg/our-services/waste-management/beverage-container-return-scheme/for-consumers)
 - [Ultralytics object-detection dataset format](https://docs.ultralytics.com/datasets/detect/)
-- [TACO: Trash Annotations in Context](https://github.com/pedropro/TACO)
-- [Open Images V7](https://storage.googleapis.com/openimages/web/index.html)
-
-## Licensing
-
-No project licence has been selected. Dataset-image licences, model licences, and third-party code licences must be reviewed before public release or commercial use.
+- [WaRP: Waste Recycling Plant dataset](https://github.com/AIRI-Institute/WaRP)
+- [Portland State recycling dataset](https://web.cecs.pdx.edu/~singh/rcyc-web/dataset.html)

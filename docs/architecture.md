@@ -1,109 +1,113 @@
 # System architecture
 
+This describes the scanner as built. The original proposal (one multi-label
+attribute classifier feeding a likely-eligible / likely-ineligible / manual-check
+rule engine) is in [Project scope](project-scope.md); the final system uses
+separate specialised models and a barcode-first verdict instead.
+
 ## Overview
 
-The system separates perception from the final assessment so that each prediction can be inspected and evaluated.
+One Python server (`src/bcrs_vision/detector_app.py`) serves a browser page
+(`src/bcrs_vision/detector_web/`) and its inference endpoints. The same server
+runs locally on a laptop GPU or CPU, and on a CPU Hugging Face Space with ONNX
+Runtime.
 
 ```text
-Mobile capture or uploaded media
-                |
-                v
-        Input quality checks
-                |
-                v
-       Container object detector
-                |
-                v
-       Per-container image crops
-                |
-                v
-       Multi-label attribute model
-                |
-                v
-      Calibrated attribute scores
-                |
-                v
-         Versioned rule engine
-                |
-                v
- Result API: status, reasons, confidence, boxes
-                |
-                v
-        Mobile-friendly interface
+Browser (webcam, phone camera or uploaded photos)
+  |  frames, capped at 1920 px
+  v
+/api/detect      container detector + face filter + box check  -> item boxes
+  |
+Browser tracker  per-item ID, colour, type votes, evidence      (container-tracks.js)
+  |  native-resolution crop of one item at a time
+  v
+/api/barcode     ZXing / OpenCV reader, with locate and upscale retries
+/api/mark-preview BCRS mark detector, with rotated and split retries
+/api/condition   bottle or can shape head (intact / crushed)
+  |
+Browser          checklist, verdict, guidance, batch, JSON export  (verdict.js, detector.js)
 ```
 
-## Detector baseline
+`/api/health` reports which models are loaded and which container types have a
+shape model.
 
-A YOLO-family detector is the proposed first baseline. YOLO is a single-stage object detector: one forward pass predicts object locations, classes, and confidence scores. A pretrained model can already recognise broad visual patterns, then be fine-tuned on project annotations for `plastic_bottle` and `metal_can`.
+## Stages
 
-YOLO is suitable for the baseline because it supports images and video, real-time inference, custom datasets, validation metrics, and export to deployment formats. It is not the final research contribution by itself.
+**Container detection.** A YOLO model (`mix25negreal-s`) finds `plastic_bottle`
+and `metal_can`. Live frames use one 960 px full-frame pass plus one rotating
+640 px search view. Stills and photos sweep quarter turns and overlapping crops
+so small and sideways items are found. Merge rules drop fragments and enclosing
+boxes. The YuNet face detector removes face-centred proposals, and on the live
+path a small classifier (box check: bottle / can / other) drops boxes that are
+not containers. Details: [scanner guide](detector-app.md).
 
-The detector work should include:
+**Tracking.** The browser associates boxes across frames by geometry. Each
+item keeps a type vote history, barcode reads, mark observations and shape
+results. Tracks need two detections to appear and are removed three seconds
+after leaving view. This is not re-identification: touching or crossing items
+can swap IDs.
 
-- a frozen pretrained baseline
-- fine-tuning on team-collected data
-- comparison with hybrid public and team data
-- performance by batch size and overlap
-- at least one alternative detector or justified ablation if time permits
+**Close-up checks.** A single worker takes the least recently inspected item and
+sends its full-resolution crop to the three detail endpoints. Codes and marks
+outside the item's box are ignored, so a neighbour cannot lend its evidence.
 
-## Attribute classifier
+- *Barcode.* ZXing/OpenCV decoding with localised rotation retries, and 2x/3x
+  upscaling for small crops. Live tracks need two matching reads; a still needs
+  one. A decoded code is looked up in the bundled product list
+  (`product_catalog.json`, 111 products) for type and volume, but it never
+  shortcuts the decoding.
+- *BCRS mark.* YOLO detector (`deposit-mark-v4-1280`) at 1280 px, with
+  quarter-turn and split-crop retries when nothing scores 0.75.
+- *Shape.* MobileNetV3-Small with a shared frozen backbone and one head per
+  type: bottles trained on WaRP-C, cans on Portland State plus team cans.
+  Below 0.80 the result is "unclear".
 
-Each detected crop will be passed to a PyTorch image classifier. Most outputs are independent or partially independent attributes, so a multi-label design is preferred over a single combined class.
-
-Possible heads include:
-
-- container type
-- Deposit Mark visibility
-- barcode visibility
-- deformation severity
-- label condition
-- liquid evidence
-
-Categorical heads may use softmax cross-entropy. Independent binary attributes may use sigmoid outputs with binary cross-entropy. Class weighting or focal loss should be evaluated if the pilot reveals substantial imbalance.
-
-## Assessment engine
-
-The assessment engine receives calibrated model scores and applies versioned rules. It must retain the evidence behind every output.
-
-Illustrative logic:
+**Verdict.** `verdict.js` turns the evidence into one of three verdicts:
 
 ```text
-if required evidence is unclear:
-    manual check
-else if severe deformation or visible liquid is detected:
-    likely ineligible
-else if Deposit Mark or barcode is not detected:
-    likely ineligible
-else:
-    likely eligible
+no confirmed barcode                         -> try again
+barcode listed, camera clearly sees other type -> rejected
+barcode listed, camera still unsure of type  -> try again
+no BCRS mark (score >= 0.75) next to barcode -> try again
+listed volume outside 150 ml - 3 L           -> try again
+otherwise                                    -> accepted
 ```
 
-The final rules must follow the agreed annotation definitions and current official guidance. Thresholds must be selected on validation data rather than chosen from the test results.
+"Next to" means within one barcode short side, in frame pixels, seen within
+1.5 s of the barcode. Damage and crushed shape are shown but do not change the
+verdict: under the team's rule a damaged container is ineligible only when the
+damage stops the barcode or mark from being read.
 
-## Interface
+**Output.** Each item card shows its checklist (container, barcode, volume, mark,
+shape), damage or crushed-shape meter, verdict and one capture hint. Items can
+be saved to a batch. **Export scan** writes a version-2 JSON report.
 
-The interface should support:
+## Deployment
 
-- image upload and phone-camera capture
-- overlaid boxes and container identifiers
-- batch totals by assessment outcome
-- per-container reasons and confidence
-- a clear warning that results are pre-screening estimates
-- manual correction or feedback during controlled evaluation
+| | Local | Hugging Face Space |
+| --- | --- | --- |
+| Command | `python -m bcrs_vision.detector_app --device 0` | `... --device cpu --onnx --host 0.0.0.0 --port 7860` |
+| Inference | PyTorch on GPU, MPS or CPU | ONNX Runtime on 2 vCPU (box check stays PyTorch) |
+| Models | `configs/runtime-models.json` | same, checked by SHA-256 before upload |
 
-The recommended initial client is a progressive web application. A mobile web client can use phone cameras, run across the team's different devices, connect directly to a hosted API, and be demonstrated without app-store distribution. Native Android development is only justified later if on-device inference or operating-system integration becomes a measured requirement.
+See [Cloud deployment](cloud-deployment.md).
 
-## Deployment path
+## Code map
 
-The intended academic deployment has two forms:
+| Path | Role |
+| --- | --- |
+| `src/bcrs_vision/detector_app.py` | HTTP server, container detection and merge rules, barcode reading |
+| `src/bcrs_vision/box_type.py` | Box check classifier |
+| `src/bcrs_vision/mark_preview.py` | BCRS mark detector wrapper |
+| `src/bcrs_vision/condition_preview.py` | Shape models (separate or merged) |
+| `src/bcrs_vision/product_catalog.py` | Product list loader |
+| `src/bcrs_vision/onnx_runtime.py` | ONNX paths and CPU thread limits |
+| `src/bcrs_vision/detector_web/` | Scanner page: tracking, verdict, guidance, export |
+| `src/bcrs_vision/data/`, `annotation_workbench.py`, `mark_workbench.py`, `multi_box_workbench.py` | Dataset tools and labelling workbenches |
+| `scripts/` | Dataset builders, training, evaluation, ONNX export, deployment |
 
-1. local inference for reproducibility and fallback demonstrations
-2. cloud-hosted inference exposed through an API for the mobile interface
+## Licensing
 
-Exported formats such as ONNX may be evaluated for speed and portability. A recorded demonstration will be maintained as a fallback for the live assessment.
-
-The current hardware plan is to train on the available desktop GPU and run reproducibility checks on team laptops. Cloud resources are needed for the deployed inference service, not for the initial training workflow.
-
-## Model and code licensing
-
-Ultralytics' current package and model distribution use AGPL-3.0 with a separate enterprise licence option. The team must decide whether an open-source academic implementation is acceptable before making Ultralytics a committed application dependency. Model choice will remain replaceable behind an inference interface until that decision is recorded.
+Ultralytics is AGPL-3.0. WaRP-C is CC0. The Portland State dataset has no
+licence found, so the can shape model must not be redistributed until that is
+cleared.

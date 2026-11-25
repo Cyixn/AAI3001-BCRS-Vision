@@ -1,5 +1,7 @@
 # Project roadmap
 
+> **History.** This is a dated planning record, kept as written. For the final system see [System architecture](architecture.md) and the [documentation index](README.md).
+
 ## Verified module milestones
 
 - Week 2: team formation through xSITe Groups

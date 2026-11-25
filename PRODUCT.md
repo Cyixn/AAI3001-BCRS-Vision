@@ -18,18 +18,18 @@ A computer-vision pre-screening scanner. For each detected container it tracks t
 
 ## Positioning
 
-It does not replace official BCRS acceptance. It reports observations and uncertainty honestly: likely eligible, likely ineligible, or manual check required. Emptiness and RVM acceptance are never declared verified.
+It does not replace official BCRS acceptance. Each item gets a verdict that mirrors the RVM: Accepted (barcode read with the BCRS mark next to it), Rejected (a listed barcode whose container type the camera clearly contradicts), or Not accepted, try again (anything else). Damage is shown but only matters when it stops the barcode or mark being read. Emptiness and RVM acceptance are never declared verified.
 
 ## Operating Context
 
-Runs locally (`bcrs_vision.detector_app`, port 8768) in a desktop browser with a laptop or USB camera; also opens still images. Items are colour-coded on the live feed and listed in a register beside it. A scan can be exported as a JSON report.
+Runs locally (`bcrs_vision.detector_app`, port 8768) in a desktop browser with a laptop or USB camera, or as a hosted CPU Hugging Face Space that phones open over HTTPS; both also open still images. Items are colour-coded on the live feed and listed in a register beside it. A scan can be exported as a JSON report.
 
 ## Capabilities and Constraints
 
 - One multi-container workflow; no individual/bulk mode switch.
 - Live tracks need two detections; an item leaving view is removed after 3 seconds; IDs are never reused in a session.
 - Volume is checked only from a decoded barcode matched in the local catalogue (150–3000 ml).
-- Shape assessment is experimental: WaRP bottle model and a separate local Portland State can model when present; neither assesses holes or hidden liquid.
+- Shape assessment is experimental: a WaRP-trained bottle head and a can head (Portland State plus team cans) on one shared backbone; neither assesses holes or hidden liquid, and neither changes the verdict.
 - Cards and batches show crushed-shape confidence from `probabilities.crushed`. This is a model score, not physical damage severity. Physical `damage_percent` / `damage` remains separate in exports and rules; confidence is never converted into damage.
 - Bulk scanning: several photos can be opened at once; photos and stills are collected into a batch with a summary (look fine / need a look / checking, average damage), filters and a compact view. Live items join the batch only when the user adds them, to avoid double counting.
 - Light and dark themes; dark is preferred by the team, and the scanner follows the system setting until the user picks one.
