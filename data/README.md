@@ -12,6 +12,13 @@ data/
   splits/        Versioned train, validation, and test manifests
 ```
 
+## Download the dataset
+
+The image dataset is too large for Git and is hosted on Google Drive:
+[BCRS Vision dataset (Google Drive)](https://drive.google.com/drive/folders/1jIA2dY2-jD7mYNPXpT24XuHu8XgCRxqM)
+
+Download it and extract the images into the folders above (for example `data/raw/`). These folders are ignored by Git, so do not commit the images.
+
 Do not move an image between splits without regenerating and versioning the split manifest. Do not commit personal information, bystanders, location metadata, or third-party images without appropriate permission.
 
 Each released dataset version should include:
